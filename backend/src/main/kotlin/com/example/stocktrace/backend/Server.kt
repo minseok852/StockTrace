@@ -1,6 +1,8 @@
 package com.example.stocktrace.backend
 
 import com.example.stocktrace.backend.disclosures.*
+import com.example.stocktrace.backend.stocks.StockStore
+import com.example.stocktrace.backend.stocks.serveStocks
 import com.google.gson.GsonBuilder
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -16,10 +18,11 @@ private val receiptPattern = Regex("[0-9]{14}")
 private val json = GsonBuilder().serializeNulls().create()
 
 fun main(args: Array<String>) {
+    if (args.contentEquals(arrayOf("collect-stocks"))) return com.example.stocktrace.backend.stocks.collectConfiguredStocks()
     val archiveDirectory = Path.of(System.getenv("DART_ARCHIVE_DIR") ?: "../build/dart-check")
     if (args.contentEquals(arrayOf("collect"))) return collectDisclosures(archiveDirectory)
     if (args.contentEquals(arrayOf("collect-windows"))) return collectDisclosures(archiveDirectory, windowsHttp = true)
-    require(args.isEmpty()) { "지원하는 명령은 collect, collect-windows입니다." }
+    require(args.isEmpty()) { "지원하는 명령은 collect, collect-windows, collect-stocks입니다." }
     val repository = DartArchiveRepository(archiveDirectory)
     val index = DisclosureList()
     readSnapshot(archiveDirectory)?.let(index::publish)
@@ -31,7 +34,10 @@ fun main(args: Array<String>) {
     println("StockTrace API http://127.0.0.1:" + server.address.port)
 }
 
-internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, index: DisclosureList) {
+private val stocks = StockStore()
+
+internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, index: DisclosureList, stockStore: StockStore = stocks) {
+    if (serveStocks(exchange, stockStore)) return
     val path = exchange.requestURI.path
     val listing = path == DISCLOSURES.removeSuffix("/")
     if (!listing && (!path.startsWith(DISCLOSURES) || '/' in path.removePrefix(DISCLOSURES))) {
@@ -74,11 +80,11 @@ internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, in
     exchange.respond(200, report)
 }
 
-private fun HttpExchange.error(status: Int, code: String, message: String, requestId: String = UUID.randomUUID().toString()) {
+internal fun HttpExchange.error(status: Int, code: String, message: String, requestId: String = UUID.randomUUID().toString()) {
     respond(status, mapOf("code" to code, "message" to message, "requestId" to requestId))
 }
 
-private fun HttpExchange.respond(status: Int, value: Any) {
+internal fun HttpExchange.respond(status: Int, value: Any) {
     val bytes = json.toJson(value).toByteArray(Charsets.UTF_8)
     responseHeaders.set("Content-Type", "application/json; charset=utf-8")
     sendResponseHeaders(status, bytes.size.toLong())
