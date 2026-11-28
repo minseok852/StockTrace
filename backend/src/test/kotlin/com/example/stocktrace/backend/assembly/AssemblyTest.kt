@@ -15,6 +15,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AssemblyTest {
+    @Test fun invalidConfiguredPathIsAServiceError() {
+        val api = configuredAssemblyApi("bad\u0000path")
+        server.createContext("/api/v1/assembly/years") { exchange -> exchange.use(api::serve) }
+        assertEquals("SERVICE_UNAVAILABLE", get("years", 503)["code"].asString)
+    }
     @Test fun configuredSnapshotDisappearsRecoversAndExpiresOldCursor() {
         val directory = java.nio.file.Files.createTempDirectory("assembly-test")
         val path = directory.resolve("annual.json")
@@ -35,6 +40,10 @@ class AssemblyTest {
             java.nio.file.Files.writeString(path, text.replace("ex-1", "replacement-1"))
             assertEquals(2, get("years").getAsJsonArray("items").size())
             assertEquals("CURSOR_EXPIRED", get("members?year=2026&limit=1&cursor=" + cursor, 410)["code"].asString)
+            java.nio.file.Files.writeString(path, """{"stocks":{},"years":[]}""")
+            assertEquals("CURSOR_EXPIRED", get("members?year=2026&limit=1&cursor=" + cursor, 410)["code"].asString)
+            java.nio.file.Files.writeString(path, text.replace("ex-1", "bad/id"))
+            assertEquals("SERVICE_UNAVAILABLE", get("years", 503)["code"].asString)
         } finally {
             java.nio.file.Files.deleteIfExists(path)
             java.nio.file.Files.delete(directory)

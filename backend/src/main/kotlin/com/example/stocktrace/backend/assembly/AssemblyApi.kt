@@ -19,18 +19,23 @@ internal class AssemblyApi(private val load: () -> AssemblyReports) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<UUID, PageStart>?) = size > 512
     }
 
-    @Synchronized private fun page(route: String, params: Map<String, String>, rows: List<Fields>, edition: UUID): Fields {
+    @Synchronized private fun pageStart(route: String, params: Map<String, String>, edition: UUID): PageStart {
         val size = (params["limit"] ?: "20").toIntOrNull()
         require(size != null && size in 1..50)
         val key = PageKey(route, params - "cursor" - "limit", size)
-        val start = params["cursor"]?.let {
+        return params["cursor"]?.let {
             val id = UUID.fromString(it)
             require(id.toString() == it)
             val saved = cursors[id] ?: throw CursorExpired()
             require(saved.key == key)
             if (saved.edition != edition) throw CursorExpired()
-            saved.offset
-        } ?: 0
+            saved
+        } ?: PageStart(key, 0, edition)
+    }
+
+    @Synchronized private fun page(startAt: PageStart, rows: List<Fields>): Fields {
+        val (key, start, edition) = startAt
+        val size = key.size
         val end = minOf(start + size, rows.size)
         val next = if (end == rows.size) null else {
             val target = PageStart(key, end, edition)
@@ -80,6 +85,7 @@ internal class AssemblyApi(private val load: () -> AssemblyReports) {
         if (path == "years") return mapOf("items" to data.years.sortedByDescending { it.year }.map { it.metadata() })
         val year = params["year"]
         require(year != null && year.matches(Regex("[0-9]{4}")))
+        val start = if (path == "stocks" || path == "members") pageStart(path, params, data.edition) else null
         val report = data.years.find { it.year == year.toInt() } ?: throw NotFound()
         val party = params["partyId"]?.also { require(it in parties) }
         fun stock(value: String): String {
@@ -89,7 +95,7 @@ internal class AssemblyApi(private val load: () -> AssemblyReports) {
         }
         val fields = when (path) {
             "parties" -> mapOf("items" to data.groups(report))
-            "stocks" -> page(path, params, data.stockRows(report, party), data.edition) + mapOf("coverage" to report.coverage(party))
+            "stocks" -> page(checkNotNull(start), data.stockRows(report, party)) + mapOf("coverage" to report.coverage(party))
             "members" -> {
                 val code = params["stockCode"]?.let(::stock)
                 val status = params["reportStatus"]?.also { require(it in setOf("LINKED", "UNLINKED")) }
@@ -97,7 +103,7 @@ internal class AssemblyApi(private val load: () -> AssemblyReports) {
                 val rows = report.roster(party).filter { it.name.startsWith(q) && (code == null || it.self(code) > 0) &&
                     (status == null || it.status == status) }.sortedWith(compareByDescending<Member> { it.name == q }
                     .thenBy { it.name }.thenBy { it.id }).map { it.fields() }
-                page(path, params, rows, data.edition) + mapOf("total" to rows.size)
+                page(checkNotNull(start), rows) + mapOf("total" to rows.size)
             }
             else -> if (parts.first() == "stocks") data.stockParties(report, stock(parts[1])) else {
                 require(parts[1].isNotBlank())

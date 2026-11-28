@@ -17,7 +17,11 @@ import java.time.LocalDate
 
 internal fun configuredAssemblyApi(file: String?): AssemblyApi {
     if (file == null) return AssemblyApi { assemblyExamples }
-    val repository = SnapshotRepository(Path.of(file))
+    val repository = try {
+        SnapshotRepository(Path.of(file))
+    } catch (invalid: java.nio.file.InvalidPathException) {
+        return AssemblyApi { throw IOException("Invalid snapshot path", invalid) }
+    }
     return AssemblyApi(repository::read)
 }
 
@@ -101,5 +105,7 @@ private fun decodeMember(row: JsonObject, codes: Set<String>, mode: String): Mem
         val uri = URI.create(requireNotNull(url))
         require(uri.scheme in setOf("https", "http") && uri.host != null)
     } else require(url == null)
-    return Member(row.field("id").text(), row.field("name").text(), party, holdings, url)
+    val id = row.field("id").text()
+    require('/' !in id && id != "." && id != "..")
+    return Member(id, row.field("name").text(), party, holdings, url)
 }
