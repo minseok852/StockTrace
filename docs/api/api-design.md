@@ -145,6 +145,8 @@
 
 **호출 예시** — 홈에서 거래량순 전체 보기를 누르면 `GET /api/v1/stocks/rankings?sort=VOLUME&limit=20`이다. 응답에 커서가 있으면 다음 요청에 같은 파라미터와 `cursor=<nextCursor>`를 보낸다. 급상승 탭을 누르면 `GET /api/v1/stocks/rankings?sort=GAINERS&limit=20`으로 새 목록을 시작한다.
 
+로컬 순위 서버는 종목 수집기가 게시한 `STOCK_SNAPSHOT_PATH`(기본 `backend` 기준 `../build/stocks/catalog.json`)를 읽는다. 거래량·등락률 첫 페이지는 최근 거래일의 정렬 결과를 재사용하며 Firestore를 조회하지 않는다. 관심 등록순 첫 페이지는 `GOOGLE_CLOUD_PROJECT` 프로젝트의 기본 Firestore 데이터베이스에서 `favorites` 컬렉션 그룹을 한 번 조회한다. 로컬 에뮬레이터는 `FIRESTORE_EMULATOR_HOST=127.0.0.1:포트`, 실제 서비스는 서버 환경의 유효한 OAuth 액세스 토큰 `FIRESTORE_ACCESS_TOKEN`과 문서 조회 권한이 필요하다. 읽기에 실패하면 503이다. 후속 페이지는 서버 메모리의 첫 조회 결과에서 읽고 그 버전이 만료되면 410을 반환한다.
+
 ### 외부 API 선정과 호출 명세
 
 로컬 서버는 금융위원회에서 전체 상장 주식과 두 종합지수의 일별 시세를 받는다. 종목 가격과 공시 단가 비교에는 최근 제공된 종가와 그 거래일을 사용한다. 원/달러는 한국수출입은행, 공시는 OpenDART에서 수집한다. 외부 API 키는 로컬 Kotlin 서버에서 관리한다.

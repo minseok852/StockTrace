@@ -26,3 +26,5 @@
 | 국회사무처 · [역대 국회의원 인적사항](https://www.data.go.kr/data/79931/linkedData.do) | 의원 식별과 공개 당시 정당 대조 | 연도별 명단 연결 후보 |
 
 요청 경로, 필드 매핑과 오류 처리 기준은 [내부·외부 API 명세](./api-design.md)에 있다.
+
+종목 순위는 금융위원회 시세의 게시 스냅샷을 읽고, 관심 등록 계정 수는 Firestore의 문서 경로만 조회해 계산한다. 순위 라우트는 로컬 시세 표본과 Firestore HTTP 대역으로 검증했다. 실제 프로젝트 권한과 공급처 인증 데이터는 별도 검증 대상이다. [Firestore runQuery](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.databases.documents/runQuery)
