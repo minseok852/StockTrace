@@ -1,6 +1,11 @@
 package com.example.stocktrace.account
 
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.stocktrace.MainActivity
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -12,10 +17,13 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 
 /** Requires the demo Auth/Firestore emulators and a stocks/005930 emulator fixture. */
 class AccountEmulatorTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
     @Test fun twoUsersRegisterRetryAndRemoveThroughAndroidSdk() {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("accountEmulators") == "true")
@@ -39,6 +47,28 @@ class AccountEmulatorTest {
         )
         try {
             val a = login()
+            Tasks.await(db.disableNetwork(), 20, TimeUnit.SECONDS)
+            val observations = java.util.concurrent.LinkedBlockingQueue<Pair<Set<String>, Boolean>>()
+            val stop = store.watch(a, { codes, confirmed -> observations.offer(codes to confirmed) }, {})
+            try {
+                assertEquals(emptySet<String>() to false, observations.poll(20, TimeUnit.SECONDS))
+                compose.runOnUiThread {
+                    compose.activity.setContent { AccountScreen(compose.activity, firebase = app) }
+                }
+                compose.onNodeWithText("관심 목록을 불러오는 중입니다.").assertIsDisplayed()
+                compose.onNodeWithText("등록한 관심 종목이 없습니다.").assertDoesNotExist()
+                Tasks.await(db.enableNetwork(), 20, TimeUnit.SECONDS)
+                // Both snapshots contain zero documents. Only the second was confirmed by the server.
+                assertEquals(emptySet<String>() to true, observations.poll(20, TimeUnit.SECONDS))
+                compose.waitUntil(10000) {
+                    compose.onAllNodes(androidx.compose.ui.test.hasText("등록한 관심 종목이 없습니다."))
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("등록한 관심 종목이 없습니다.").assertIsDisplayed()
+            } finally {
+                stop()
+                compose.runOnUiThread { compose.activity.setContent { } }
+            }
             assertTrue(save(a, true))
             val created = read(a).getTimestamp("createdAt")
             assertNotNull(created)

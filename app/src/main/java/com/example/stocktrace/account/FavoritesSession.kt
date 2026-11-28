@@ -1,7 +1,8 @@
 package com.example.stocktrace.account
 
 internal interface FavoriteStore {
-    fun watch(uid: String, changed: (Set<String>) -> Unit, failed: () -> Unit): () -> Unit
+    fun watch(uid: String, changed: (codes: Set<String>, serverConfirmed: Boolean) -> Unit,
+              failed: (keepCachedCodes: Boolean) -> Unit): () -> Unit
     fun save(uid: String, code: String, present: Boolean, done: (Boolean) -> Unit)
 }
 
@@ -10,8 +11,11 @@ internal class FavoritesSession(private val store: FavoriteStore, private val ch
         private set
     var busy: Set<String> = emptySet()
         private set
-    var error: String? = null
+    var readFailed = false
         private set
+    private var writeError: String? = null
+    val error: String?
+        get() = if (readFailed) "서버에서 관심 목록을 확인하지 못했습니다." else writeError
     var ready = false
         private set
     private var owner: String? = null
@@ -29,21 +33,22 @@ internal class FavoritesSession(private val store: FavoriteStore, private val ch
         ready = false
         codes = emptySet()
         busy = emptySet()
-        error = null
+        readFailed = false
+        writeError = null
         if (uid != null) {
             val current = generation
-            unsubscribe = store.watch(uid, { values ->
+            unsubscribe = store.watch(uid, { values, confirmed ->
                 if (current == generation) {
                     codes = values
-                    ready = true
-                    error = null
+                    ready = confirmed
+                    if (confirmed) readFailed = false
                     changed()
                 }
-            }, {
+            }, { keepCachedCodes ->
                 if (current == generation) {
-                    codes = emptySet()
+                    if (!keepCachedCodes) codes = emptySet()
                     ready = false
-                    error = "관심 목록을 읽지 못했습니다."
+                    readFailed = true
                     changed()
                 }
             })
@@ -75,7 +80,7 @@ internal class FavoritesSession(private val store: FavoriteStore, private val ch
         store.save(uid, code, present) { success ->
             if (current == generation) {
                 busy -= code
-                error = if (success) null else "관심 종목 변경에 실패했습니다. 다시 시도해 주세요."
+                writeError = if (success) null else "관심 종목 변경에 실패했습니다. 다시 시도해 주세요."
                 changed()
             }
         }

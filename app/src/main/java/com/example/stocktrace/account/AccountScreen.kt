@@ -24,10 +24,12 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun AccountScreen(
     activity: Activity,
+    firebase: FirebaseApp? = remember(activity) {
+        FirebaseApp.getApps(activity).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
+    },
     // Home and search can supply their own rows and place the same heart beside each stock.
     stockRows: (@Composable (heart: @Composable (String) -> Unit) -> Unit)? = null
 ) {
-    val firebase = remember { FirebaseApp.getApps(activity).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME } }
     if (firebase == null) {
         stockRows?.invoke { Text("♡") }
         Text("Google 로그인을 사용하려면 Firebase 앱 설정을 연결해 주세요.")
@@ -98,6 +100,7 @@ internal fun AccountScreen(
     if (stockRows != null) {
         stockRows(heart)
         (loginError ?: session.error)?.let { Text(it) }
+        if (session.readFailed) TextButton(onClick = session::retryWatch) { Text("관심 목록 다시 시도") }
         return
     }
     val api = remember { AccountStocks(activity.getString(R.string.account_stock_api)) }
@@ -121,10 +124,17 @@ internal fun AccountScreen(
             listOf("관심 종목", "종목 검색").forEach { TextButton(onClick = { tab = it }) { Text(it) } }
         }
         session.error?.let { Text(it) }
+        if (user == null && tab == "관심 종목") {
+            Text("로그인하면 관심 종목을 확인할 수 있습니다.")
+            return@Column
+        }
         if (user != null && !session.ready) {
-            if (session.error == null) Text("관심 목록을 불러오는 중입니다.")
+            if (!session.readFailed) Text("관심 목록을 불러오는 중입니다.")
             else TextButton(onClick = session::retryWatch) { Text("관심 목록 다시 시도") }
-            if (tab == "관심 종목") return@Column
+            if (tab == "관심 종목") {
+                if (codes.isEmpty()) return@Column
+                Text("이 기기에 저장된 관심 목록입니다.")
+            }
         }
         key(if (tab == "종목 검색") null else user?.uid, tab) {
             AccountStockList(api, session.codes, tab == "종목 검색", heart)
@@ -162,7 +172,7 @@ private fun AccountStockList(api: AccountStocks, codes: Set<String>, search: Boo
     }
     if (loading) Text("조회 중")
     if (failed) TextButton(onClick = { attempt++ }) { Text("시세 조회 실패 · 다시 시도") }
-    if (!loading && !failed && rows.isEmpty() && (submitted != null || !search)) {
+    if (!loading && !failed && rows.isEmpty() && (if (search) submitted != null else codes.isEmpty())) {
         Text(if (search) "검색 결과가 없습니다." else "등록한 관심 종목이 없습니다.")
     }
     LazyColumn {

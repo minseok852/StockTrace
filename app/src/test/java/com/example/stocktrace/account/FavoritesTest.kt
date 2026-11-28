@@ -4,12 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FavoritesTest {
-    private val listeners = mutableListOf<(Set<String>) -> Unit>()
+    private val listeners = mutableListOf<(Set<String>, Boolean) -> Unit>()
     private val writes = mutableListOf<Triple<String, String, Boolean>>()
     private var removals = 0
-    private var failWatch: () -> Unit = {}
+    private var failWatch: (Boolean) -> Unit = {}
     private val session = FavoritesSession(object : FavoriteStore {
-        override fun watch(uid: String, changed: (Set<String>) -> Unit, failed: () -> Unit): () -> Unit {
+        override fun watch(uid: String, changed: (Set<String>, Boolean) -> Unit, failed: (Boolean) -> Unit): () -> Unit {
             listeners += changed
             failWatch = failed
             return { removals++ }
@@ -32,14 +32,14 @@ class FavoritesTest {
 
     @Test fun oldSubscriptionCannotRestoreHeartsAfterSwitchOrLogout() {
         session.accountChanged("A")
-        listeners[0](setOf("005930"))
+        listeners[0](setOf("005930"), true)
         session.accountChanged("B")
-        listeners[0](setOf("005930"))
+        listeners[0](setOf("005930"), true)
         assertTrue(session.codes.isEmpty())
-        listeners[1](setOf("000660"))
+        listeners[1](setOf("000660"), true)
         assertEquals(setOf("000660"), session.codes)
         session.accountChanged(null)
-        listeners[1](setOf("000660"))
+        listeners[1](setOf("000660"), true)
         assertTrue(session.codes.isEmpty())
         assertEquals(2, removals)
         assertTrue(writes.isEmpty())
@@ -48,14 +48,46 @@ class FavoritesTest {
     @Test fun subscriptionFailureRequiresFreshSnapshotBeforeToggling() {
         session.accountChanged("A")
         assertFalse(session.ready)
-        failWatch()
+        failWatch(false)
         assertNotNull(session.error)
         session.retryWatch()
-        listeners.first()(setOf("stale"))
+        listeners.first()(setOf("stale"), true)
         assertFalse(session.ready)
-        listeners.last()(setOf("005930"))
+        listeners.last()(setOf("005930"), true)
         assertTrue(session.ready)
         session.setFavorite("005930", false)
         assertEquals(listOf(Triple("A", "005930", false)), writes)
+    }
+
+    @Test fun emptyCacheCannotConfirmAnEmptyAccountOnStartupOrRetry() {
+        session.accountChanged("A")
+        listeners.last()(emptySet(), false)
+        assertFalse("빈 캐시를 서버 조회 성공으로 표시하면 안 된다", session.ready)
+        failWatch(true)
+        assertNotNull(session.error)
+        listeners.last()(emptySet(), false)
+        assertNotNull("캐시 재전달 후에도 조회 실패를 유지한다", session.error)
+        session.retryWatch()
+        listeners.first()(emptySet(), true)
+        assertFalse(session.ready)
+        listeners.last()(emptySet(), true)
+        assertTrue(session.ready)
+        assertNull(session.error)
+    }
+
+    @Test fun cachedHeartsAreProvisionalAndCannotCrossAccounts() {
+        session.accountChanged("A")
+        listeners.last()(setOf("005930"), false)
+        assertEquals(setOf("005930"), session.codes)
+        assertFalse(session.ready)
+        failWatch(true)
+        assertNotNull(session.error)
+        assertEquals(setOf("005930"), session.codes)
+        failWatch(false)
+        assertTrue(session.codes.isEmpty())
+        session.accountChanged("B")
+        listeners.first()(setOf("005930"), true)
+        assertTrue(session.codes.isEmpty())
+        assertFalse(session.ready)
     }
 }
