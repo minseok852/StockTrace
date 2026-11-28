@@ -127,7 +127,7 @@
 
 삼성전자 시안에는 관측 가격과 다른 기준의 차트·전일 대비 예시가 섞여 있다. 실제 시세 화면은 동일 종목·거래일·가격 기준의 값으로 구성한다. 테스트용 차트는 ‘모의 데이터’로 표시한다.
 
-로컬 서버의 종목 목록·일괄조회·상세·차트는 같은 수집본을 읽는다. 프로젝트 루트에서 JVM 21과 환경 변수 `DATA_GO_KR_SERVICE_KEY`(공공데이터포털 Decoding 키)를 준비하고 `.\gradlew.bat -p backend run --args=collect-stocks`로 수집한다. `.\gradlew.bat -p backend run`으로 서버를 실행한다. 최초 게시 전 또는 파일 손상 시 503이며, 정상 게시 후 종가가 없는 등록 종목은 200이다. 갱신 중에는 기존 게시본으로 조회할 수 있다.
+로컬 서버의 종목 목록·일괄조회·상세·차트는 같은 수집본을 읽는다. 프로젝트 루트에서 JVM 21과 환경 변수 `DATA_GO_KR_SERVICE_KEY`(공공데이터포털 Decoding 키)를 준비하고 `.\gradlew.bat -p backend run --args=collect-stocks`로 수집한다. `.\gradlew.bat -p backend run`으로 서버를 실행한다. 과거 기준일 재현은 별도 `STOCK_SNAPSHOT_PATH`를 지정하고 `--args="collect-stocks 2026-09-29"`로 실행한다. 최초 게시 전 또는 파일 손상 시 503이며, 정상 게시 후 종가가 없는 등록 종목은 200이다. 갱신 중에는 기존 게시본으로 조회할 수 있다.
 
 ### Android와 서버가 공유하는 응답 자료형
 
@@ -153,7 +153,7 @@
 
 | StockTrace에서 쓰는 곳 | 공급처와 호출 | 입력 → 화면 데이터 |
 |---|---|---|
-| 전체 상장 주식의 종가·등락·거래량 | 금융위원회 `GET /1160100/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2` | `https://apis.data.go.kr`에서 `serviceKey`, `resultType=json`, 날짜 범위와 페이지를 지정한다. `srtnCd`로 매칭해 `basDt`, `clpr`, `vs`, `fltRt`, `trqu`를 사용한다. 홈에는 ‘거래일 종가’로 표기한다. 상세 차트는 `beginBasDt`·`endBasDt`와 `likeSrtnCd`로 조회한 뒤 정확한 `srtnCd`만 골라 페이지를 모두 읽고 `basDt`별 `clpr`를 날짜순으로 반환한다. 휴장일에는 점을 추가하지 않는다. [주식시세정보](https://www.data.go.kr/data/15094808/openapi.do) |
+| 전체 상장 주식의 종가·등락·거래량 | 금융위원회 `GET /1160100/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2` | `https://apis.data.go.kr`에서 `serviceKey`, `resultType=json`, 날짜 범위와 페이지를 지정한다. `srtnCd`로 매칭해 `basDt`, `clpr`, `vs`, `fltRt`, `trqu`를 사용한다. 홈에는 ‘거래일 종가’로 표기한다. 전종목 수집은 날짜 범위의 모든 페이지를 읽어 단축코드와 ISIN이 모두 같은 종가를 저장한다. 공급처의 기간 조건이 경계 거래일을 제외할 수 있어 양쪽을 하루 넓혀 요청하고 서버에서 조회 시작일과 종료일을 포함해 자른다. 개별 차트는 `likeSrtnCd`로 받은 공급처 표본과 독립 대조한다. 휴장일에는 점을 추가하지 않는다. [주식시세정보](https://www.data.go.kr/data/15094808/openapi.do) |
 | 홈의 코스피·코스닥 종합지수 | 금융위원회 `GET /1160100/GetMarketIndexInfoService_V2/getStockMarketIndex_V2` | 같은 호스트·인증 방식으로 `idxNm`의 종합지수 두 건을 식별해 `clpr`, `fltRt`, `basDt`를 표시한다. 기준일이 같은 지수끼리 비교한다. [지수시세정보](https://www.data.go.kr/data/15094807/openapi.do) |
 | 홈의 원/달러 환율 | 한국수출입은행 `GET https://oapi.koreaexim.go.kr/site/program/financial/exchangeJSON` | `authkey`, `searchdate=YYYYMMDD`, `data=AP01`. 성공 응답에서 `cur_unit=USD` 행의 `deal_bas_r`를 쉼표 제거 후 십진수로 읽는다. 직전 **고시일** 값과의 원화 차이를 표시한다. [공공데이터포털 등록·신청 안내](https://www.data.go.kr/data/3068846/openapi.do) |
 | 전체 상장 주식 검색 목록 | 금융위원회 KRX상장종목정보 | 기준일별 모든 페이지에서 시장·단축코드·ISIN·종목명·법인명을 확보한다. 인증 응답에서 시장별 포함 범위와 단축코드 표기를 대조한다. [상장종목정보](https://www.data.go.kr/data/15094775/openapi.do) |

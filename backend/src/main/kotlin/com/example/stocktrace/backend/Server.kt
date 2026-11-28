@@ -19,6 +19,8 @@ private val json = GsonBuilder().serializeNulls().create()
 
 fun main(args: Array<String>) {
     if (args.contentEquals(arrayOf("collect-stocks"))) return com.example.stocktrace.backend.stocks.collectConfiguredStocks()
+    if (args.size == 2 && args[0] == "collect-stocks")
+        return com.example.stocktrace.backend.stocks.collectConfiguredStocks(LocalDate.parse(args[1]))
     val archiveDirectory = Path.of(System.getenv("DART_ARCHIVE_DIR") ?: "../build/dart-check")
     if (args.contentEquals(arrayOf("collect"))) return collectDisclosures(archiveDirectory)
     if (args.contentEquals(arrayOf("collect-windows"))) return collectDisclosures(archiveDirectory, windowsHttp = true)

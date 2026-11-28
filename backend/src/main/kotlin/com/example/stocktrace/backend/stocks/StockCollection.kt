@@ -84,23 +84,29 @@ internal fun collectStocks(path: Path, today: LocalDate, fetch: StockFetch) {
             val identity = listings.associate { it.stockCode to it.isin }
             val unchanged = old?.listings.orEmpty().filter { it.isin == identity[it.stockCode] }.map { it.stockCode }.toSet()
             val closes = old?.closes.orEmpty().filter { it.stockCode in unchanged && it.date < from.toString() }.toMutableList()
-            for (stock in listings) {
-                val params = mapOf("likeSrtnCd" to stock.stockCode, "beginBasDt" to from.format(BASIC_ISO_DATE),
-                    "endBasDt" to today.format(BASIC_ISO_DATE))
+            var start = from
+            while (start <= today) {
+                val end = minOf(start.plusDays(29), today)
+                // The provider's date range can omit the boundary itself. Filter to the inclusive window below.
+                val params = mapOf("beginBasDt" to start.minusDays(1).format(BASIC_ISO_DATE),
+                    "endBasDt" to end.plusDays(1).format(BASIC_ISO_DATE))
                 val rows = pages(pricesApi, params, fetch)
                 val fetched = Instant.now().toString()
-                val byDate = mutableMapOf<String, DailyClose>()
+                val bySecurityAndDate = mutableMapOf<Pair<String,String>, DailyClose>()
                 for (row in rows) {
-                    if (row.field("srtnCd") != stock.stockCode) continue
+                    val code = row.field("srtnCd") ?: continue
+                    val isin = identity[code] ?: continue
+                    if (row.field("isinCd") != isin) continue
                     val tradingDate = LocalDate.parse(row.field("basDt"), BASIC_ISO_DATE)
-                    if (tradingDate !in from..today) continue
+                    if (tradingDate !in start..end) continue
                     val price = row.field("clpr")?.toLong() ?: continue
-                    val close = DailyClose(stock.stockCode, tradingDate.toString(), price, row.field("vs")?.toLong(),
+                    val close = DailyClose(code, tradingDate.toString(), price, row.field("vs")?.toLong(),
                         row.field("fltRt")?.toBigDecimal(), row.field("trqu")?.toLong(), fetched)
-                    val prior = byDate.put(close.date, close)
+                    val prior = bySecurityAndDate.put(code to close.date, close)
                     check(prior == null || prior == close) { "같은 종목·거래일의 종가가 다릅니다." }
                 }
-                closes += byDate.values
+                closes += bySecurityAndDate.values
+                start = end.plusDays(1)
             }
             val snapshot = StockSnapshot(UUID.randomUUID().toString(), date.toString(), listings, closes)
             val temp = Files.createTempFile(target.parent, "stock-", ".tmp")
@@ -114,11 +120,11 @@ internal fun collectStocks(path: Path, today: LocalDate, fetch: StockFetch) {
     }
 }
 
-internal fun collectConfiguredStocks() {
+internal fun collectConfiguredStocks(today: LocalDate = LocalDate.now(stockZone)) {
     val key = System.getenv("DATA_GO_KR_SERVICE_KEY")?.takeIf { it.isNotBlank() }
         ?: error("DATA_GO_KR_SERVICE_KEY에 공공데이터포털 일반 인증키(Decoding)를 설정해 주세요.")
     val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
-    collectStocks(stockPath(), LocalDate.now(stockZone)) { endpoint, params ->
+    collectStocks(stockPath(), today) { endpoint, params ->
         val query = (params + ("serviceKey" to key)).entries.joinToString("&") { (name, value) ->
             name + "=" + URLEncoder.encode(value, Charsets.UTF_8)
         }

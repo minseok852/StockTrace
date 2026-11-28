@@ -12,6 +12,26 @@ class StockCollectionTest {
     @get:Rule val folder = TemporaryFolder()
     private val day = LocalDate.parse("2026-11-28")
 
+    @Test fun collectsFirstAndLastDayOnlyForTheListedSecurity() {
+        val path = folder.root.toPath().resolve("dates.json")
+        collectStocks(path, day) { endpoint, params ->
+            val rows = if (endpoint.contains("Krx")) {
+                listOf("""{"basDt":"20261128","mrktCtg":"KOSPI","srtnCd":"A005930","itmsNm":"테스트","corpNm":"테스트","isinCd":"KR7005930003"}""")
+            } else {
+                listOf("20261029", "20261030", "20261128", "20261129").flatMap { date ->
+                    listOf("KR7005930003", "OTHER").map { isin -> date to isin }
+                }.filter { (date, _) -> date > params.getValue("beginBasDt") && date < params.getValue("endBasDt") }
+                    .map { (date, isin) ->
+                        val price = if (isin == "OTHER") 999 else 123
+                        """{"srtnCd":"005930","isinCd":"$isin","basDt":"$date","clpr":"$price"}"""
+                    }
+            }
+            JsonParser.parseString("""{"response":{"header":{"resultCode":"00"},"body":{"pageNo":1,"totalCount":${rows.size},"items":{"item":[${rows.joinToString()}]}}}}""").asJsonObject
+        }
+        val chart = StockStore(path).current()!!.chart("005930", day)!!
+        assertEquals(listOf(PricePoint("2026-10-30",123), PricePoint("2026-11-28",123)), chart.points)
+    }
+
     @Test fun pagesCatalogAndFiltersApproximatePriceMatchesBeforePublishing() {
         val path = folder.root.toPath().resolve("catalog.json")
         val queries = mutableListOf<Map<String,String>>()
@@ -21,7 +41,7 @@ class StockCollectionTest {
                 endpoint.contains("Krx") && params["basDt"] == "20261128" -> emptyList()
                 endpoint.contains("Krx") -> listOf("""{"basDt":"20261127","mrktCtg":"KOSPI","srtnCd":"A005930","itmsNm":"테스트","corpNm":"테스트법인","isinCd":"KR7005930003"}""")
                 params["pageNo"] == "1" -> listOf("""{"srtnCd":"005931","basDt":"20261126","clpr":"1"}""")
-                else -> listOf("""{"srtnCd":"005930","basDt":"20261127","clpr":"72000","fltRt":"1.25","vs":"100","trqu":"0"}""")
+                else -> listOf("""{"srtnCd":"005930","isinCd":"KR7005930003","basDt":"20261127","clpr":"72000","fltRt":"1.25","vs":"100","trqu":"0"}""")
             }
             val total = if (endpoint.contains("Krx")) rows.size else 2
             JsonParser.parseString("""{"response":{"header":{"resultCode":"00"},"body":{"pageNo":${params["pageNo"]},"totalCount":$total,"items":{"item":[${rows.joinToString()}]}}}}""").asJsonObject
@@ -31,7 +51,7 @@ class StockCollectionTest {
         assertEquals(72000L, stock.quote.priceKrw)
         assertEquals("1.25", stock.quote.changePercent.toString())
         assertEquals(0L, stock.quote.volumeShares)
-        assertTrue(queries.any { it["likeSrtnCd"] == "005930" && it["beginBasDt"] == "20261030" && it["pageNo"] == "2" })
+        assertTrue(queries.any { "likeSrtnCd" !in it && it["beginBasDt"] == "20261029" && it["endBasDt"] == "20261129" && it["pageNo"] == "2" })
         val before = Files.readString(path)
         assertThrows(IllegalStateException::class.java) { collectStocks(path, day) { _, _ -> error("offline") } }
         assertEquals(before, Files.readString(path))
@@ -50,6 +70,6 @@ class StockCollectionTest {
             }
             reply
         }
-        assertTrue(lateQueries.any { it["likeSrtnCd"] == "005930" && it["beginBasDt"] == "20261127" })
+        assertTrue(lateQueries.any { "likeSrtnCd" !in it && it["beginBasDt"] == "20261126" })
     }
 }
