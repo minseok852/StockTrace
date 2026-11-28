@@ -26,14 +26,17 @@ class InsiderRoutesTest {
         Files.writeString(dir.resolve("disclosures.json"), Gson().toJson(DisclosureSnapshot("2026-08-01",date,items)))
     }
 
-    private fun archive(report: DisclosureItem = item(), kind: String = "개인(국내)", identity: String = "800101") {
+    private fun archive(report: DisclosureItem = item(), kind: String = "개인(국내)", identity: String = "800101",
+                        preferredBuys: List<Pair<Int,Int>> = emptyList()) {
         fun cell(code: String, value: String) = """<TE ACODE="$code">$value</TE>"""
-        fun trade(reason: String, qty: Int, price: Int) = "<TR>" + cell("RPT_RSN", reason) +
-            cell("STR_KND","보통주") + cell("MDF_STK_CNT",qty.toString()) + cell("ACI_AMT2",price.toString()) + "</TR>"
+        fun trade(reason: String, qty: Int, price: Int, security: String = "보통주") = "<TR>" + cell("RPT_RSN", reason) +
+            cell("STR_KND",security) + cell("MDF_STK_CNT",qty.toString()) + cell("ACI_AMT2",price.toString()) + "</TR>"
+        val trades = if (preferredBuys.isEmpty()) {
+            trade("장내매수",2000,2365) + trade("수증",3,10) + trade("장내매수",1200,2480) + trade("장내매도",-10,2500)
+        } else preferredBuys.joinToString("") { (qty,price) -> trade("장내매수",qty,price,"우선주") }
         val xml = "<DOCUMENT><BODY>" + cell("CRP_CD",report.stockCode) + cell("CRP_NM",report.companyName) +
             cell("IFR_TP",kind) + cell("STF_RYN","등기임원") + cell("IFR_NM","테스트") + cell("IFR_ID2",identity) +
-            """<TABLE-GROUP ACLASS="RPT_RSN">""" + trade("장내매수",2000,2365) + trade("수증",3,10) +
-            trade("장내매수",1200,2480) + trade("장내매도",-10,2500) + "</TABLE-GROUP></BODY></DOCUMENT>"
+            """<TABLE-GROUP ACLASS="RPT_RSN">""" + trades + "</TABLE-GROUP></BODY></DOCUMENT>"
         ZipOutputStream(Files.newOutputStream(dir.resolve("${report.receiptNo}.zip"))).use {
             it.putNextEntry(ZipEntry("${report.receiptNo}.xml"))
             it.write(xml.toByteArray())
@@ -140,6 +143,32 @@ class InsiderRoutesTest {
             publishCatalog("next-version",19200)
             assertEquals(19200L,price(get(path,200)))
             assertEquals(9200L,price(get("$path&cursor=$cursor",200)))
+        }
+    }
+
+    @Test fun preferredBuysWithoutIssueIdentityRemainVisibleAndDoNotEnterCommonStockRankings() {
+        // Actual D002 quantities and prices. These five filings identify the class only as 우선주.
+        val filings = mapOf(
+            item("20260903000010","2026-09-03","006340") to listOf(20400 to 9764, 30000 to 9861),
+            item("20260911000303","2026-09-11","006340") to listOf(10000 to 9954, 20000 to 10018, 8201 to 9980),
+            item("20260917000002","2026-09-17","006340") to listOf(11399 to 9800),
+            item("20260922000009","2026-09-22","006340") to listOf(24834 to 9736),
+            item("20260921000336","2026-09-21","005380") to listOf(2 to 181000, 10 to 181500, 1 to 181900,
+                5 to 182000, 1 to 182400, 1 to 182800, 3 to 183000, 2 to 183100, 1 to 183400, 2 to 184000, 7 to 185000),
+        )
+        snapshot(filings.keys.toList())
+        filings.forEach { (report,buys) -> archive(report,preferredBuys = buys) }
+        checkApi { get ->
+            val query = "?to=2026-09-29"
+            val buys = get("$query&tradeType=BUY",200)["items"].asJsonArray.map { it.asJsonObject }
+            assertEquals(18,buys.size)
+            assertTrue(buys.all { it["stockCode"].isJsonNull })
+            val (hyundai, daewon) = buys.partition { it["receiptNo"].asString == "20260921000336" }
+            assertEquals(11,hyundai.size)
+            assertEquals(6395700L,hyundai.sumOf { it["amountKrw"].asLong })
+            assertEquals(1230255604L,daewon.sumOf { it["amountKrw"].asLong })
+            assertEquals(0,get("/rankings$query&side=BUY",200)["items"].asJsonArray.size())
+            assertEquals(0,get("$query&tradeType=SELL",200)["items"].asJsonArray.size())
         }
     }
 
