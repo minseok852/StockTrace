@@ -12,15 +12,14 @@ import java.util.UUID
 internal const val ASSEMBLY = "/api/v1/assembly/"
 private class NotFound : RuntimeException()
 private data class PageKey(val route: String, val filters: Map<String, String>, val size: Int)
-private data class PageStart(val key: PageKey, val offset: Int)
+private data class PageStart(val key: PageKey, val offset: Int, val edition: UUID)
 
-// All requests on this service read the same immutable annual editions.
 internal class AssemblyApi(private val load: () -> AssemblyReports) {
     private val cursors = object : LinkedHashMap<UUID, PageStart>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<UUID, PageStart>?) = size > 512
     }
 
-    @Synchronized private fun page(route: String, params: Map<String, String>, rows: List<Fields>): Fields {
+    @Synchronized private fun page(route: String, params: Map<String, String>, rows: List<Fields>, edition: UUID): Fields {
         val size = (params["limit"] ?: "20").toIntOrNull()
         require(size != null && size in 1..50)
         val key = PageKey(route, params - "cursor" - "limit", size)
@@ -29,11 +28,12 @@ internal class AssemblyApi(private val load: () -> AssemblyReports) {
             require(id.toString() == it)
             val saved = cursors[id] ?: throw CursorExpired()
             require(saved.key == key)
+            if (saved.edition != edition) throw CursorExpired()
             saved.offset
         } ?: 0
         val end = minOf(start + size, rows.size)
         val next = if (end == rows.size) null else {
-            val target = PageStart(key, end)
+            val target = PageStart(key, end, edition)
             cursors.entries.find { it.value == target }?.key ?: UUID.randomUUID().also { cursors[it] = target }
         }
         return mapOf("items" to rows.subList(start, end), "nextCursor" to next)
@@ -89,7 +89,7 @@ internal class AssemblyApi(private val load: () -> AssemblyReports) {
         }
         val fields = when (path) {
             "parties" -> mapOf("items" to data.groups(report))
-            "stocks" -> page(path, params, data.stockRows(report, party)) + mapOf("coverage" to report.coverage(party))
+            "stocks" -> page(path, params, data.stockRows(report, party), data.edition) + mapOf("coverage" to report.coverage(party))
             "members" -> {
                 val code = params["stockCode"]?.let(::stock)
                 val status = params["reportStatus"]?.also { require(it in setOf("LINKED", "UNLINKED")) }
@@ -97,7 +97,7 @@ internal class AssemblyApi(private val load: () -> AssemblyReports) {
                 val rows = report.roster(party).filter { it.name.startsWith(q) && (code == null || it.self(code) > 0) &&
                     (status == null || it.status == status) }.sortedWith(compareByDescending<Member> { it.name == q }
                     .thenBy { it.name }.thenBy { it.id }).map { it.fields() }
-                page(path, params, rows) + mapOf("total" to rows.size)
+                page(path, params, rows, data.edition) + mapOf("total" to rows.size)
             }
             else -> if (parts.first() == "stocks") data.stockParties(report, stock(parts[1])) else {
                 require(parts[1].isNotBlank())
@@ -108,4 +108,4 @@ internal class AssemblyApi(private val load: () -> AssemblyReports) {
     }
 }
 
-internal val assemblyApi = AssemblyApi { assemblyExamples }
+internal val assemblyApi = configuredAssemblyApi(System.getenv("ASSEMBLY_SNAPSHOT_FILE"))

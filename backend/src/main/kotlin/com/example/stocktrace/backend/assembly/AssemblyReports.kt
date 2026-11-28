@@ -46,6 +46,7 @@ internal data class AnnualReport(val year: Int, val referenceDate: String, val m
 }
 
 internal class AssemblyReports(val years: List<AnnualReport>, val stocks: Map<String, String>) {
+    val edition = java.util.UUID.randomUUID()
     fun previous(report: AnnualReport) = years.filter { it.year < report.year && it.mode == report.mode }.maxByOrNull { it.year }
 
     fun groups(report: AnnualReport) = parties.entries.mapIndexed { index, (id, name) ->

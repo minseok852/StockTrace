@@ -15,6 +15,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AssemblyTest {
+    @Test fun configuredSnapshotDisappearsRecoversAndExpiresOldCursor() {
+        val directory = java.nio.file.Files.createTempDirectory("assembly-test")
+        val path = directory.resolve("annual.json")
+        val api = configuredAssemblyApi(path.toString())
+        for (route in listOf("years", "members")) {
+            server.createContext("/api/v1/assembly/" + route) { exchange -> exchange.use(api::serve) }
+        }
+        try {
+            assertEquals("SERVICE_UNAVAILABLE", get("years", 503)["code"].asString)
+            val gson = com.google.gson.GsonBuilder().serializeNulls().create()
+            val text = gson.toJson(mapOf("stocks" to assemblyExamples.stocks, "years" to assemblyExamples.years))
+            java.nio.file.Files.writeString(path, text)
+            val cursor = get("members?year=2026&limit=1")["nextCursor"].asString
+            java.nio.file.Files.delete(path)
+            assertEquals("SERVICE_UNAVAILABLE", get("years", 503)["code"].asString)
+            java.nio.file.Files.writeString(path, "{}")
+            assertEquals("SERVICE_UNAVAILABLE", get("years", 503)["code"].asString)
+            java.nio.file.Files.writeString(path, text.replace("ex-1", "replacement-1"))
+            assertEquals(2, get("years").getAsJsonArray("items").size())
+            assertEquals("CURSOR_EXPIRED", get("members?year=2026&limit=1&cursor=" + cursor, 410)["code"].asString)
+        } finally {
+            java.nio.file.Files.deleteIfExists(path)
+            java.nio.file.Files.delete(directory)
+        }
+    }
     @Test fun partialHoldingKeepsConfirmedQuantityAndHolder() {
         val report = assemblyExamples.years.first()
         val row = report.members.first().holdings!!.first()

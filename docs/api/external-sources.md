@@ -4,6 +4,8 @@
 
 ## 국회의원 보유 주식에 사용한 자료
 
+국회도서관 입법자료포털에서 국회사무처 보도자료에 첨부된 공식 공개목록 PDF를 직접 읽었다. 2025년 PDF 42·463쪽, 2026년 PDF 36·432쪽의 고동진 본인·배우자·차남 삼성전자와 안철수 본인 안랩 수량 8개가 로컬 CSV와 일치했다. 공개 당시 전체 의원 소속과 다른 신고 행은 이 표본 대조 범위 밖이다. [2025년 공식 공개목록](https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=168626&fileNum=3) · [2026년 공식 공개목록](https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=187346&fileNum=3)
+
 | 공개 연도 | 원자료 | StockTrace가 실제로 읽은 자료 | 로컬 산출물 |
 |---|---|---|---|
 | 2025 | 국회공직자윤리위원회, 2025-03-27 공개, 2024-12-31 기준. [국회공보 제2025-51호](https://www.assembly.go.kr/portal/cnts/cntsCont/dataA.do?cntsDivCd=NAMGZN&menuNo=601019&pdfClsCd=CPR&pdfId=379578) | 정보공개센터가 국회공보를 정리한 Google Sheets의 `상세` 탭. [저장소 opengirok/congress_asset_disclosure](https://github.com/opengirok/congress_asset_disclosure) · [사용한 시트](https://docs.google.com/spreadsheets/d/182m4MFFj4Ho2cICo3PGy8RyxHZ3vwNklyo5yM4M5M4Q/edit#gid=1164580719) | 상장주식 신고 254행. [2025년 CSV](../assembly-data/2025-listed-stock-rows.csv) |
