@@ -1,0 +1,18 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/favorites/{stockCode} {
+      function ownsList() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      allow read, delete: if ownsList();
+      allow create: if ownsList()
+        && stockCode.matches('[0-9A-Z]{6}')
+        && request.resource.data.keys().hasOnly(['stockCode', 'createdAt'])
+        && request.resource.data.stockCode == stockCode
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/stocks/$(stockCode));
+      allow update: if ownsList() && request.resource.data == resource.data;
+    }
+  }
+}
