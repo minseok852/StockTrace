@@ -1,6 +1,9 @@
 package com.example.stocktrace.backend.insiders
 
 import com.example.stocktrace.backend.disclosures.*
+import com.example.stocktrace.backend.stocks.StockCatalog
+import com.example.stocktrace.backend.stocks.StockDataUnavailable
+import com.example.stocktrace.backend.stocks.StockStore
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -68,11 +71,11 @@ private fun <K,V> cache(capacity: Int) = object : LinkedHashMap<K,V>(16,0.75f,tr
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K,V>?) = size > capacity
 }
 
-// One instance per published disclosure/catalog snapshot. The injected lookup reads that same catalog version.
 internal class InsiderTrades(private val snapshot: DisclosureSnapshot?, private val repository: DartArchiveRepository,
-    private val stockSummary: ((String) -> Any?)? = null) {
+    private val stocks: StockStore) {
     private val documents = ConcurrentHashMap<String,List<TradeRow>>()
-    private val selections = cache<Pair<Query,LocalDate>,Lazy<Selection>>(64)
+    private data class SelectionKey(val query: Query, val to: LocalDate, val catalogVersion: String?)
+    private val selections = cache<SelectionKey,Lazy<Selection>>(64)
     private val cursors = cache<String,Cursor>(512)
 
     fun page(ranking: Boolean, params: Map<String,String>, today: LocalDate): Map<String,Any?> {
@@ -84,9 +87,7 @@ internal class InsiderTrades(private val snapshot: DisclosureSnapshot?, private 
             saved
         }
         val to = filter.to ?: today
-        val selection = continuation?.selection ?: synchronized(selections) {
-            selections.getOrPut(filter to to) { lazy { select(filter,to) } }
-        }.value
+        val selection = continuation?.selection ?: firstPage(filter,to)
         val offset = continuation?.offset ?: 0
         val end = minOf(offset + filter.limit, selection.items.size)
         val next = if (end == selection.items.size) null else synchronized(cursors) {
@@ -102,8 +103,17 @@ internal class InsiderTrades(private val snapshot: DisclosureSnapshot?, private 
         }
     }
 
-    private fun select(filter: Query, to: LocalDate): Selection {
-        if (filter.ranking && stockSummary == null) throw CoverageUnavailable()
+    private fun firstPage(filter: Query, to: LocalDate): Selection {
+        val catalog = if (filter.ranking) {
+            try { stocks.current() } catch (_: StockDataUnavailable) { null } ?: throw CoverageUnavailable()
+        } else null
+        val key = SelectionKey(filter, to, catalog?.version)
+        return synchronized(selections) {
+            selections.getOrPut(key) { lazy { select(filter, to, catalog) } }
+        }.value
+    }
+
+    private fun select(filter: Query, to: LocalDate, catalog: StockCatalog?): Selection {
         val data = snapshot ?: throw CoverageUnavailable()
         val period = Period(to.minusDays(filter.days - 1L).toString(),to.toString())
         if (period.from < data.from || period.to > data.to) throw CoverageUnavailable()
@@ -118,16 +128,16 @@ internal class InsiderTrades(private val snapshot: DisclosureSnapshot?, private 
             .filter { (filter.code == null || it.stockCode == filter.code) &&
                 (filter.type == "ALL" || it.tradeType == filter.type) && (!filter.executives || it.executiveKey != null) }
             .toList()
-        return if (filter.ranking) Selection(period,rank(selected),Instant.now().toString())
+        return if (catalog != null) Selection(period,rank(selected,catalog),Instant.now().toString())
             else Selection(period,selected,null)
     }
 
     private data class Total(val code: String, val amount: BigDecimal, val people: Int)
-    private fun rank(selected: List<TradeRow>): List<Any> =
+    private fun rank(selected: List<TradeRow>, catalog: StockCatalog): List<Any> =
         selected.groupBy { it.stockCode!! }.map { (code, trades) ->
             Total(code,trades.sumOf { it.amountKrw!! },trades.map { it.executiveKey }.distinct().size)
         }.sortedWith(compareByDescending<Total> { it.amount }.thenBy { it.code }).mapIndexed { index, total ->
-            mapOf("rank" to index + 1, "stock" to (stockSummary?.invoke(total.code) ?: throw CoverageUnavailable()),
+            mapOf("rank" to index + 1, "stock" to (catalog.detail(total.code) ?: throw CoverageUnavailable()),
                 "amountKrw" to total.amount, "executiveCount" to total.people)
         }
 }

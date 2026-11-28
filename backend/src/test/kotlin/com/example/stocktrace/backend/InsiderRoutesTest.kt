@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.example.stocktrace.backend.disclosures.*
+import com.example.stocktrace.backend.stocks.*
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -39,8 +40,16 @@ class InsiderRoutesTest {
         }
     }
 
+    private fun publishCatalog(version: String, price: Long) {
+        val path = dir.resolve("catalog.json")
+        val listings = listOf("261200","000001").map { Listing(it,"예시","예시 회사","KR" + it) }
+        val closes = listings.map { DailyClose(it.stockCode,date,price,null,null,null,date + "T08:00:00Z") }
+        Files.writeString(path,Gson().toJson(StockSnapshot(version,date,listings,closes)))
+    }
+
     private fun checkApi(catalogConnected: Boolean = true, block: ((String, Int) -> JsonObject) -> Unit) {
-        val server = createServer(dir,0, if (catalogConnected) { code -> mapOf("stockCode" to code) } else null)
+        if (catalogConnected) publishCatalog("fixture",9200)
+        val server = createServer(dir,0,StockStore(dir.resolve("catalog.json")))
         server.start()
         try {
             val client = HttpClient.newHttpClient()
@@ -58,6 +67,10 @@ class InsiderRoutesTest {
         archive()
         checkApi { get ->
             val rank = get("/rankings?to=$date",200)["items"].asJsonArray.single().asJsonObject
+            val quote = rank["stock"].asJsonObject.getAsJsonObject("quote")
+            assertNotNull("종목 저장소의 시세 요약 누락",quote)
+            assertEquals(date,quote["tradingDate"].asString)
+            assertEquals(9200,quote["priceKrw"].asInt)
             assertEquals(7706000,rank["amountKrw"].asInt)
             assertEquals(1,rank["executiveCount"].asInt)
             val query = "?to=$date&stockCode=261200&scope=RANKED_EXECUTIVES&tradeType=BUY&days=30&limit=1"
@@ -112,6 +125,21 @@ class InsiderRoutesTest {
         checkApi(catalogConnected = false) { get ->
             assertEquals("SERVICE_UNAVAILABLE",get("/rankings?to=$date",503)["code"].asString)
             assertEquals(4,get("?to=$date",200)["items"].asJsonArray.size())
+        }
+    }
+
+    @Test fun cursorKeepsOriginalQuoteWhenNewCatalogIsPublished() {
+        val reports = listOf(item(),item("20261125000002",date,"000001"))
+        snapshot(reports)
+        reports.forEach { archive(it) }
+        checkApi { get ->
+            val path = "/rankings?to=$date&limit=1"
+            fun price(page: JsonObject) = page["items"].asJsonArray.single().asJsonObject["stock"]
+                .asJsonObject["quote"].asJsonObject["priceKrw"].asLong
+            val cursor = get(path,200)["nextCursor"].asString
+            publishCatalog("next-version",19200)
+            assertEquals(19200L,price(get(path,200)))
+            assertEquals(9200L,price(get("$path&cursor=$cursor",200)))
         }
     }
 

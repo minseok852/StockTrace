@@ -2,6 +2,7 @@ package com.example.stocktrace.backend
 
 import com.example.stocktrace.backend.disclosures.*
 import com.example.stocktrace.backend.insiders.InsiderTrades
+import com.example.stocktrace.backend.stocks.StockStore
 import com.google.gson.GsonBuilder
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -27,12 +28,12 @@ fun main(args: Array<String>) {
     println("StockTrace API http://127.0.0.1:" + server.address.port)
 }
 
-internal fun createServer(archiveDirectory: Path, port: Int, stockSummary: ((String) -> Any?)? = null): HttpServer {
+internal fun createServer(archiveDirectory: Path, port: Int, stockStore: StockStore = StockStore()): HttpServer {
     val repository = DartArchiveRepository(archiveDirectory)
     val index = DisclosureList()
     val snapshot = readSnapshot(archiveDirectory)
     snapshot?.let(index::publish)
-    val trades = InsiderTrades(snapshot, repository, stockSummary)
+    val trades = InsiderTrades(snapshot, repository, stockStore)
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", port), 0)
     server.executor = Executors.newVirtualThreadPerTaskExecutor()
     server.createContext("/") { exchange -> exchange.use { serve(it, repository, index, trades) } }
