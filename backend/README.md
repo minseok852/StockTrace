@@ -43,7 +43,7 @@ curl.exe -si -X POST http://127.0.0.1:8080/api/v1/market/indicators
 
 ## 공시 상세
 
-`GET /api/v1/disclosures/{receiptNo}`는 보고서의 직전·이번 보유 수량, 원문 순서의 변동 행과 DART 링크를 반환한다. 정정 보고서는 정정 후 본문을 사용한다. 시세와 정정 이력은 아직 연결 전이므로 `comparisonQuote`와 `latestReceiptNo`는 null이다.
+`GET /api/v1/disclosures/{receiptNo}`는 요청한 접수번호의 보유 수량, 변동 행, DART 원문 링크를 반환한다. DART 본문 목록에서 최신 유효 정정본을 확인하면 이전 공시의 `latestReceiptNo`에 해당 접수번호가 들어간다. `comparisonQuote`는 동일 주권으로 확인된 최근 종가이며, 거래일부터 종가일까지 가격 기준이 확인된 장내매수·매도 행에 차액과 차이율을 제공한다. [공시 상세 계약](../docs/api/api-design.md#상세-계약)
 
 잘못된 접수번호 형식은 400, 저장된 공시가 없으면 404, 폴더나 원문을 읽을 수 없으면 503이다. 목록에 있고 공급처에서 원문을 제공하지 않은 공시는 기본 정보와 원문 링크를 반환한다.
 

@@ -9,7 +9,7 @@ private val shortCode = Regex("[0-9A-Z]{6}")
 fun requireStockCode(value: String): String = value.also { require(shortCode.matches(it)) }
 
 data class Listing(val stockCode: String, val stockName: String, val companyName: String, val isin: String,
-    val registrationNumber: String? = null)
+    val registrationNumber: String? = null, val commonShareOn: String? = null)
 data class DailyClose(val stockCode: String, val date: String, val priceKrw: Long, val changeKrw: Long?,
     val changePercent: BigDecimal?, val volumeShares: Long?, val fetchedAt: String)
 data class Quote(val kind: String, val priceKrw: Long?, val previousCloseKrw: Long?, val changeKrw: Long?,
@@ -59,6 +59,8 @@ class StockCatalog(val version: String, listings: List<Listing>, closes: List<Da
 
     fun summariesOn(date: LocalDate): List<StockSummary> =
         stocks.values.map { summary(it, history[it.stockCode]?.get(date.toString())) }
+
+    internal fun listing(code: String): Listing? = stocks[code]
 
     fun detail(code: String): StockSummary? = stocks[requireStockCode(code)]?.let {
         val days = history[code]

@@ -119,7 +119,8 @@ internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, in
         return exchange.error(503, "SERVICE_UNAVAILABLE", "공시 자료를 읽을 수 없습니다.", requestId)
     }
     if (report == null) return exchange.error(404, "NOT_FOUND", "저장된 공시를 찾을 수 없습니다.")
-    exchange.respond(200, report.copy(latestReceiptNo = index.latestCorrection(receipt)))
+    val detail = report.copy(latestReceiptNo = index.latestCorrection(receipt))
+    exchange.respond(200, detail.withStockPrices(stockStore))
 }
 
 internal fun HttpExchange.error(status: Int, code: String, message: String, requestId: String = UUID.randomUUID().toString()) {

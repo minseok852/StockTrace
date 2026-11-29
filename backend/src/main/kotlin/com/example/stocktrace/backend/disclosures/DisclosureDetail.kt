@@ -17,9 +17,9 @@ data class DisclosureDetail(
     val transactions: List<Transaction>?,
     @Transient internal val executiveKey: String? = null,
     val latestReceiptNo: String? = null,
+    val comparisonQuote: ComparisonQuote? = null,
 ) {
     val sourceUrl = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=$receiptNo"
-    val comparisonQuote: Nothing? = null
 }
 
 data class Holdings(
