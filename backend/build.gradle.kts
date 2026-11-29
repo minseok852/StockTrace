@@ -7,6 +7,8 @@ repositories { mavenCentral() }
 
 dependencies {
     implementation("com.google.code.gson:gson:2.11.0")
+    implementation("com.google.api.grpc:grpc-google-cloud-firestore-v1:3.53.0")
+    runtimeOnly("io.grpc:grpc-netty-shaded:1.85.1")
     testImplementation("junit:junit:4.13.2")
 }
 

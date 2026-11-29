@@ -6,6 +6,9 @@ import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 internal data class RankedStock(val rank: Int, val stock: StockSummary, val favoriteCount: Long?)
 internal data class RankingPage(val asOf: String, val items: List<RankedStock>, val nextCursor: String?)
@@ -30,6 +33,27 @@ internal class StockRankings(
 ) {
     private val views = ArrayDeque<View>()
     private val cursors = mutableMapOf<String, Continuation>()
+    private val arrivals = AtomicLong()
+    private val refreshLock = ReentrantLock()
+    private var readThrough = 0L
+    private var lastRefresh: Result<Map<String, Long>> = Result.success(emptyMap())
+
+    private fun freshCounts(): Map<String, Long> {
+        val ticket = arrivals.incrementAndGet()
+        return refreshLock.withLock {
+            if (ticket > readThrough) {
+                // Only requests already waiting when this read starts may reuse it.
+                val waiting = arrivals.get()
+                lastRefresh = try {
+                    Result.success(favoriteCounts())
+                } catch (failure: RankingUnavailable) {
+                    Result.failure(failure)
+                }
+                readThrough = waiting
+            }
+            lastRefresh.getOrThrow()
+        }
+    }
 
     fun page(params: Map<String, String>): RankingPage {
         require(params.keys.all { it in setOf("sort", "limit", "cursor") })
@@ -50,7 +74,7 @@ internal class StockRankings(
         }
         val universe = current() ?: throw RankingUnavailable()
         if (sort != Sort.MOST_FAVORITED && universe.latestTradingDate == null) throw RankingUnavailable()
-        val counts = if (sort == Sort.MOST_FAVORITED) favoriteCounts() else emptyMap()
+        val counts = if (sort == Sort.MOST_FAVORITED) freshCounts() else emptyMap()
         return synchronized(this) {
             val view = views.lastOrNull { it.universe === universe && it.sort == sort && it.counts == counts }
                 ?: View(universe, sort, counts, rank(universe, sort, counts)).also { added ->

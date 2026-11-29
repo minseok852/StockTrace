@@ -2,6 +2,11 @@ package com.example.stocktrace.backend.rankings
 
 import com.example.stocktrace.backend.stocks.*
 import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -16,6 +21,32 @@ class StockRankingsTest {
     private var counts = mapOf("000002" to 2L, "000001" to 2L, "000006" to 1L)
     private val rankings = StockRankings({ universe }, { counts })
     private fun codes(page: RankingPage) = page.items.map { it.stock.stockCode }
+
+    @Test fun concurrentFirstPagesShareFavoriteRefresh() {
+        val calls = AtomicInteger()
+        val clients = 32
+        val ready = CountDownLatch(clients)
+        val start = CountDownLatch(1)
+        val service = StockRankings({ universe }, {
+            calls.incrementAndGet()
+            Thread.sleep(80)
+            counts
+        })
+        Executors.newVirtualThreadPerTaskExecutor().use { threads ->
+            val pages = List(clients) {
+                threads.submit<RankingPage> {
+                    ready.countDown()
+                    check(start.await(5, TimeUnit.SECONDS))
+                    service.page(mapOf("sort" to "MOST_FAVORITED"))
+                }
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS))
+            start.countDown()
+            pages.forEach { assertEquals(3, it.get(5, TimeUnit.SECONDS).items.size) }
+        }
+        // A client arriving after a read started can require one newer read.
+        assertTrue("source reads for 32 first pages: ${calls.get()}", calls.get() in 1..2)
+    }
 
     @Test fun dailySortsUseOneTradingDayAndOnlyKnownMetrics() {
         fun ids(sort: String) = codes(rankings.page(mapOf("sort" to sort)))
@@ -43,6 +74,31 @@ class StockRankingsTest {
         assertNull(last.nextCursor)
         for (changed in listOf("sort" to "VOLUME", "limit" to "2"))
             assertThrows(IllegalArgumentException::class.java) { rankings.page(next + changed) }
+    }
+
+    @Test fun aRequestAfterAWriteCannotJoinAnOlderInFlightRead() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger()
+        val stored = AtomicLong(1)
+        val service = StockRankings({ universe }, {
+            val value = stored.get()
+            if (calls.incrementAndGet() == 1) {
+                started.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+            }
+            mapOf("000001" to value)
+        })
+        val query = mapOf("sort" to "MOST_FAVORITED")
+        Executors.newVirtualThreadPerTaskExecutor().use { threads ->
+            val first = threads.submit<Long> { service.page(query).items.single().favoriteCount!! }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            stored.set(2)
+            val afterWrite = threads.submit<Long> { service.page(query).items.single().favoriteCount!! }
+            release.countDown()
+            assertEquals(1L, first.get())
+            assertEquals(2L, afterWrite.get())
+        }
     }
 
     @Test fun publishedPricesChangeOnlyNewPagesAndRetiredVersionsExpire() {
