@@ -4,6 +4,8 @@
 
 ## 국회의원 보유 주식에 사용한 자료
 
+국회도서관 입법자료포털에서 국회사무처 보도자료에 첨부된 공식 공개목록 PDF를 직접 읽었다. 2025년 PDF 42·463쪽, 2026년 PDF 36·432쪽의 고동진 본인·배우자·차남 삼성전자와 안철수 본인 안랩 수량 8개가 로컬 CSV와 일치했다. 공개 당시 전체 의원 소속과 다른 신고 행은 이 표본 대조 범위 밖이다. [2025년 공식 공개목록](https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=168626&fileNum=3) · [2026년 공식 공개목록](https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=187346&fileNum=3)
+
 | 공개 연도 | 원자료 | StockTrace가 실제로 읽은 자료 | 로컬 산출물 |
 |---|---|---|---|
 | 2025 | 국회공직자윤리위원회, 2025-03-27 공개, 2024-12-31 기준. [국회공보 제2025-51호](https://www.assembly.go.kr/portal/cnts/cntsCont/dataA.do?cntsDivCd=NAMGZN&menuNo=601019&pdfClsCd=CPR&pdfId=379578) | 정보공개센터가 국회공보를 정리한 Google Sheets의 `상세` 탭. [저장소 opengirok/congress_asset_disclosure](https://github.com/opengirok/congress_asset_disclosure) · [사용한 시트](https://docs.google.com/spreadsheets/d/182m4MFFj4Ho2cICo3PGy8RyxHZ3vwNklyo5yM4M5M4Q/edit#gid=1164580719) | 상장주식 신고 254행. [2025년 CSV](../assembly-data/2025-listed-stock-rows.csv) |
@@ -21,8 +23,8 @@
 |---|---|---|
 | 금융감독원 OpenDART · [공시서류 원본](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019003) | 임원·주요주주의 거래 사유, 수량, 주당 단가 | 공시 표본 10건의 대표 행 14개 대조. [검증 기록](./공시-단가-검증.md) |
 | 금융감독원 OpenDART · [고유번호](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019018) · [공시검색](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019001) · [임원·주요주주 소유보고](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS004&apiId=2019022) | 발행사와 종목 연결, D002 접수 목록과 보고 수량 수집 | 수집 설계에 반영. 시장 전체 집계 검증 예정 |
-| 금융위원회 · [KRX상장종목정보](https://www.data.go.kr/data/15094775/openapi.do) · [주식시세정보](https://www.data.go.kr/data/15094808/openapi.do) · [지수시세정보](https://www.data.go.kr/data/15094807/openapi.do) | 국내 종목 검색, 최근 30일 종가 차트, 거래량·등락률 순위, 코스피·코스닥 지수 | 선정 완료, 인증 응답 검증 예정 |
-| 한국수출입은행 · [현재환율 API](https://www.data.go.kr/data/3068846/openapi.do) | 홈의 원/달러 매매기준율과 직전 고시일 대비 차이 | 선정 완료, 인증 응답 검증 예정 |
+| 금융위원회 · [KRX상장종목정보](https://www.data.go.kr/data/15094775/openapi.do) · [주식시세정보](https://www.data.go.kr/data/15094808/openapi.do) · [지수시세정보](https://www.data.go.kr/data/15094807/openapi.do) | 국내 종목 검색, 최근 30일 종가 차트, 거래량·등락률 순위, 코스피·코스닥 지수 | 시장 지표는 2026-11-26 인증 응답의 `idxNm` 코스피·코스닥, `clpr`, `vs`, `fltRt`, `basDt`를 로컬 HTTP 응답과 대조했다. 코스피 4711.21(+0.29%), 코스닥 655.71(+0.78%)이었다. |
+| 한국수출입은행 · [현재환율 API](https://www.data.go.kr/data/3068846/openapi.do) | 홈의 원/달러 매매기준율과 직전 고시일 대비 차이 | 인증 응답의 USD 매매기준율은 2026-11-26 1,343.9원, 11-27 1,342.7원이었다. 로컬 HTTP 응답의 기준일 11-27 및 차액 -1.2원과 대조했다. 11-28·29 휴일 조회에서는 빈 배열을 확인했다. |
 | 국회사무처 · [역대 국회의원 인적사항](https://www.data.go.kr/data/79931/linkedData.do) | 의원 식별과 공개 당시 정당 대조 | 연도별 명단 연결 후보 |
 
 요청 경로, 필드 매핑과 오류 처리 기준은 [내부·외부 API 명세](./api-design.md)에 있다.
@@ -30,3 +32,11 @@
 종목 수집기는 금융위원회 KRX상장종목정보와 주식시세정보의 V2 JSON 응답을 읽는다. 공급처 대역으로 기준일 선택, 페이지 끝까지 읽기, 정확한 단축코드 선택, 실패 시 이전 게시본 보존을 검증했다. 2026-09-29 인증 응답에서 상장종목정보 2,757개(KOSPI 830, KOSDAQ 1,820, KONEX 107)의 단축코드·ISIN과 당일 종가·등락액·등락률·거래량을 전수 대조했다. 같은 날 시세 2,872개 중 상장종목정보에 없는 코드가 115개였다. 이 범위에는 우선주가 포함되며, 전체 상장 주식 커버리지는 추가 대조 중이다. 2026-11-29 한국 날짜로 실행한 실제 상세·차트에서 삼성전자와 덴티스는 각각 19개 거래일의 공급처 종가와 일치했다. [KRX상장종목정보](https://www.data.go.kr/data/15094775/openapi.do) · [주식시세정보](https://www.data.go.kr/data/15094808/openapi.do)
 
 9월 29일 검증용 목록은 2,872종목이다. 추가 115종목 중 114개는 금융위 주식발행정보에서 기준일·ISIN·단축코드·상장 기간과 발행법인번호를 대조했고, 발행법인번호로 기본 목록의 시장을 확인했다. 외국주권 엘브이엠씨홀딩스(900140, KYG5307W1015)는 당일 KOSPI 시세와 거래소 공시의 발행사·회사코드·발행주식수로 확인했다. 같은 날짜의 발행정보에서 상장 기간만 적용했을 때 두 목록에 없는 127개 단축코드는 금융투자협회 K-OTC 127개 코드와 정확히 일치했다. 이 보완 목록은 날짜를 고정한 검증 자료다. [주식발행정보](https://www.data.go.kr/data/15043423/openapi.do) · [엘브이엠씨홀딩스 발행사 공시](https://kind.krx.co.kr/external/2026/07/24/000720/20260724001524/00636.htm) · [K-OTC 일자별 시가총액 순위](https://www.k-otc.or.kr/public/invest/rankList)
+
+종목 순위는 금융위원회 시세의 게시 스냅샷을 읽는다. 2026-09-29 기준 2,872종목의 실수집 검증본으로 거래량순 58쪽(2,872건), 상승순 17쪽(842건), 하락순 35쪽(1,740건)을 HTTP로 조회했다. 각 페이지의 순번·종목코드·가격·등락률·거래량이 스냅샷에서 별도로 계산한 결과와 일치했다. 동점이 페이지를 넘은 34곳에서도 종목코드 오름차순을 유지했다.
+
+관심 등록순은 Firestore의 관심 문서 경로를 조회해 종목별 계정 수를 센다. 2026-11-29 Pixel 앱에서 삼성전자(`005930`)를 등록하고 앱을 강제 종료한 뒤 재실행해 해제했다. 같은 JVM 서버에서 매 단계 새 첫 페이지를 조회한 결과는 등록 전 목록에서 제외, 등록 후 1위(1명), 재실행 후 1위(1명), 해제 후 빈 목록이었다. 네 단계 모두 Firestore 직접 조회와 순위 API가 HTTP 200이었고 전체 집계가 일치했다. 복수 계정 동률과 페이지 도중 하트 수 변경은 고정 테스트 데이터로 검증했다. [Firestore runQuery](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.databases.documents/runQuery)
+
+같은 날 10:46~10:47 KST에 명세의 두 계정 검증도 수행했다. A만 삼성전자를 등록한 상태에서 Pixel 앱의 B가 같은 종목을 등록하고 해제했다. 같은 JVM 서버에 매번 커서 없이 요청한 관심 순위 첫 페이지에서 삼성전자는 계속 1위였고 `favoriteCount`는 1 → 2 → 1이었다. 세 단계 모두 순위 API와 Firestore 직접 조회가 HTTP 200을 반환했고 첫 페이지 전체가 독립 집계와 일치했다. 등록 시 서로 다른 두 계정의 문서를 확인했고, B 해제 후에는 원래 A의 문서만 남았다.
+
+변경분 수집으로 전환한 서버에서도 같은 Pixel 등록·해제 과정을 다시 실행했다. 서버는 Firestore Listen의 `read_time`에서 조회를 재개했고, 각 단계의 새 첫 페이지가 독립적인 `runQuery` 집계(1 → 2 → 1)와 일치했다. 로컬 gRPC 대역에서 최초 문서 100개를 읽은 뒤 하트 변경이 없는 10초 구간에 첫 페이지 5,000건을 보냈다. 전송 500 TPS, 구간 내 성공 496.9 TPS, 응답시간 p50 79.72 ms·p95 130.16 ms, 전체 성공 5,000건·실패 0건이었다. 변경분 확인은 205회였고 추가 전체 조회와 변경 문서 전송은 각각 0건이었다. 대역은 응답마다 45 ms를 지연시켰다. [Firestore Listen과 재개 시각](https://github.com/googleapis/googleapis/blob/master/google/firestore/v1/firestore.proto)
