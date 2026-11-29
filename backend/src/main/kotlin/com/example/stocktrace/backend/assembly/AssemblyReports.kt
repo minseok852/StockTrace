@@ -47,9 +47,14 @@ internal data class AnnualReport(val year: Int, val referenceDate: String, val m
 
 internal class AssemblyReports(val years: List<AnnualReport>, val stocks: Map<String, String>) {
     val edition = java.util.UUID.randomUUID()
+    private val groupsByYear = java.util.concurrent.ConcurrentHashMap<Int, List<Fields>>()
+    private val stockLists = java.util.concurrent.ConcurrentHashMap<Pair<Int, String?>, List<Fields>>()
     fun previous(report: AnnualReport) = years.filter { it.year < report.year && it.mode == report.mode }.maxByOrNull { it.year }
 
-    fun groups(report: AnnualReport) = parties.entries.mapIndexed { index, (id, name) ->
+    fun groups(report: AnnualReport): List<Fields> =
+        groupsByYear.computeIfAbsent(report.year) { calculateGroups(report) }
+
+    private fun calculateGroups(report: AnnualReport) = parties.entries.mapIndexed { index, (id, name) ->
         val coverage = report.coverage(id)
         val stockCount = stocks.keys.count { code -> report.roster(id).any { it.self(code) > 0 } }
         mapOf("partyId" to id, "partyName" to name, "displayOrder" to index + 1,
@@ -57,7 +62,10 @@ internal class AssemblyReports(val years: List<AnnualReport>, val stocks: Map<St
             "coverage" to coverage)
     }
 
-    fun stockRows(report: AnnualReport, party: String?): List<Fields> {
+    fun stockRows(report: AnnualReport, party: String?): List<Fields> =
+        stockLists.computeIfAbsent(report.year to party) { calculateStockRows(report, party) }
+
+    private fun calculateStockRows(report: AnnualReport, party: String?): List<Fields> {
         val prior = previous(report)
         return stocks.mapNotNull { (code, name) ->
             val totals = report.totals(party, code)

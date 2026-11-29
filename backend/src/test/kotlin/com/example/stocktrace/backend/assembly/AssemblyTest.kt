@@ -24,7 +24,7 @@ class AssemblyTest {
         val directory = java.nio.file.Files.createTempDirectory("assembly-test")
         val path = directory.resolve("annual.json")
         val api = configuredAssemblyApi(path.toString())
-        for (route in listOf("years", "members")) {
+        for (route in listOf("years", "members", "stocks", "parties")) {
             server.createContext("/api/v1/assembly/" + route) { exchange -> exchange.use(api::serve) }
         }
         try {
@@ -33,12 +33,19 @@ class AssemblyTest {
             val text = gson.toJson(mapOf("stocks" to assemblyExamples.stocks, "years" to assemblyExamples.years))
             java.nio.file.Files.writeString(path, text)
             val cursor = get("members?year=2026&limit=1")["nextCursor"].asString
+            fun reformShares() = get("stocks?year=2026&partyId=reform")["items"].asJsonArray.single().asJsonObject["shares"].asLong
+            fun reformCount() = get("parties?year=2026")["items"].asJsonArray.map { it.asJsonObject }
+                .single { it["partyId"].asString == "reform" }["memberCount"].asInt
+            assertEquals(680L, reformShares())
+            assertEquals(1, reformCount())
             java.nio.file.Files.delete(path)
             assertEquals("SERVICE_UNAVAILABLE", get("years", 503)["code"].asString)
             java.nio.file.Files.writeString(path, "{}")
             assertEquals("SERVICE_UNAVAILABLE", get("years", 503)["code"].asString)
-            java.nio.file.Files.writeString(path, text.replace("ex-1", "replacement-1"))
+            java.nio.file.Files.writeString(path, text.replace("democratic", "reform"))
             assertEquals(2, get("years").getAsJsonArray("items").size())
+            assertEquals(1920L, reformShares())
+            assertEquals(2, reformCount())
             assertEquals("CURSOR_EXPIRED", get("members?year=2026&limit=1&cursor=" + cursor, 410)["code"].asString)
             java.nio.file.Files.writeString(path, """{"stocks":{},"years":[]}""")
             assertEquals("CURSOR_EXPIRED", get("members?year=2026&limit=1&cursor=" + cursor, 410)["code"].asString)
