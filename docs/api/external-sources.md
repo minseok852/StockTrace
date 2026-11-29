@@ -44,3 +44,7 @@
 ### DART 정정 전후 본문 연결
 
 2026-11-29 KST에 11월 27~29일 D002 전체 이력 98건과 유효 공시 97건을 대조했다. DART 뷰어의 본문 선택 목록(`select#family`)에서 원공시와 정정본 양쪽이 같은 두 접수번호를 가리켰다. 원공시의 설치본 상세는 예상대로 `latestReceiptNo: "20261127001233"`, 정정본 상세는 null이었다. 두 상세 모두 HTTP 200, 각자 원문 주소와 11월 27일 472주 변동 한 행을 반환했다. 같은 날 무관한 접수번호 `20261127002011`은 HTTP 200, 연결 null, 거래 12행이었다. 조회 시에는 서버 수집본을 재사용한다. 다중 정정과 모호성·순환은 합성 테스트로 확인했다. [원공시](https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127000031) · [정정본](https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127001233) · [OpenDART 공시검색](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019001)
+
+### 종류주식의 공시 발행사 검증
+
+2026-11-26 금융위 KRX상장종목정보의 삼성전자(005930, KR7005930003)와 주식발행정보의 삼성전자우(005935, KR7005931001)는 법인등록번호 `1301110006246`이 같다. 2026-11-29 DART 기업개황 응답에서도 같은 `jurir_no`, `stock_code=005930`, `corp_code=00126380`을 확인했다. 수집기는 금융위에서 검증된 종목 중 법인등록번호가 같고 DART 고유번호 파일의 직접 연결이 한 법인으로 일치할 때만 연결을 확장한다. 기업개황 대조 표본은 삼성전자 한 곳이다. [KRX상장종목정보](https://www.data.go.kr/data/15094775/openapi.do) · [주식발행정보](https://www.data.go.kr/data/15043423/openapi.do) · [DART 고유번호](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019018) · [기업개황](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019002)

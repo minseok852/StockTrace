@@ -40,7 +40,7 @@ private fun JsonObject.issuerFor(quote: JsonObject, date: LocalDate, basicIssuer
 internal fun resolveStockMaster(date: LocalDate, basic: List<JsonObject>, daily: List<JsonObject>,
     issuanceByIsin: () -> Map<String?, List<JsonObject>>): StockMaster {
     val stocks = basic.map {
-        Listing(shortCode(it.required("srtnCd")), it.required("itmsNm"), it.required("corpNm"), it.required("isinCd"))
+        Listing(shortCode(it.required("srtnCd")), it.required("itmsNm"), it.required("corpNm"), it.required("isinCd"), it.field("crno"))
     }.associateBy { it.stockCode }.toMutableMap()
     val basicCount = stocks.size
     val markets = basic.associate { shortCode(it.required("srtnCd")) to it.required("mrktCtg") }
@@ -68,7 +68,7 @@ internal fun resolveStockMaster(date: LocalDate, basic: List<JsonObject>, daily:
         val matches = issuanceByIsin()[isin].orEmpty()
         val issuer = matches.singleOrNull()?.issuerFor(quote, date, basicIssuers)
         if (issuer != null) {
-            stocks[code] = Listing(code, name, issuer, isin)
+            stocks[code] = Listing(code, name, issuer, isin, matches.single().field("crno"))
             continue
         }
         val notice = if (matches.isEmpty()) notices.singleOrNull {
