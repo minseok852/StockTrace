@@ -1,6 +1,12 @@
 package com.example.stocktrace
 
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.stocktrace.account.AccountScreen
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -22,16 +28,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { StockTraceApp() }
+        setContent { StockTraceApp(this) }
     }
 }
 
 @Composable
-private fun StockTraceApp() {
+private fun StockTraceApp(activity: MainActivity) {
+    val accountOpen = rememberSaveable { mutableStateOf(false) }
+    BackHandler(accountOpen.value) { accountOpen.value = false }
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
         Surface(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.welcome_message), style = MaterialTheme.typography.bodyMedium)
+                if (accountOpen.value) AccountScreen(activity)
+                else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(R.string.welcome_message), style = MaterialTheme.typography.bodyMedium)
+                    Button(onClick = { accountOpen.value = true }) { Text("마이 · 관심 종목") }
+                }
             }
         }
     }
