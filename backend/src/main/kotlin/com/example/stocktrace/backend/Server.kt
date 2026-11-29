@@ -1,8 +1,14 @@
 package com.example.stocktrace.backend
 
+import com.example.stocktrace.backend.assembly.ASSEMBLY
+import com.example.stocktrace.backend.assembly.assemblyApi
 import com.example.stocktrace.backend.disclosures.*
 import com.example.stocktrace.backend.insiders.InsiderTrades
+import com.example.stocktrace.backend.rankings.*
 import com.example.stocktrace.backend.stocks.StockStore
+import com.example.stocktrace.backend.stocks.StockDataUnavailable
+import com.example.stocktrace.backend.market.MarketIndicators
+import com.example.stocktrace.backend.market.MarketSources
 import com.google.gson.GsonBuilder
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -16,6 +22,7 @@ import java.util.UUID
 private const val DISCLOSURES = "/api/v1/disclosures/"
 private val receiptPattern = Regex("[0-9]{14}")
 private val json = GsonBuilder().serializeNulls().create()
+private val market by lazy { MarketIndicators(MarketSources()::read) }
 
 fun main(args: Array<String>) {
     val archiveDirectory = Path.of(System.getenv("DART_ARCHIVE_DIR") ?: "../build/dart-check")
@@ -28,7 +35,9 @@ fun main(args: Array<String>) {
     println("StockTrace API http://127.0.0.1:" + server.address.port)
 }
 
-internal fun createServer(archiveDirectory: Path, port: Int, stockStore: StockStore = StockStore()): HttpServer {
+private val sharedStocks by lazy { StockStore() }
+
+internal fun createServer(archiveDirectory: Path, port: Int, stockStore: StockStore = sharedStocks): HttpServer {
     val repository = DartArchiveRepository(archiveDirectory)
     val index = DisclosureList()
     val snapshot = readSnapshot(archiveDirectory)
@@ -40,16 +49,36 @@ internal fun createServer(archiveDirectory: Path, port: Int, stockStore: StockSt
     return server
 }
 
-internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, index: DisclosureList, trades: InsiderTrades) {
+private val stockRankings by lazy {
+    StockRankings({
+        try { sharedStocks.current() } catch (_: StockDataUnavailable) { throw RankingUnavailable() }
+    }, FirestoreFavoriteCounts()::read)
+}
+
+internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, index: DisclosureList,
+                   trades: InsiderTrades? = null, indicators: () -> MarketIndicators = { market }) {
     val path = exchange.requestURI.path
+    if (path.startsWith(ASSEMBLY)) return assemblyApi.serve(exchange)
+    if (path == "/api/v1/stocks/rankings") return serveStockRankings(exchange, stockRankings)
+    val marketRoute = path == "/api/v1/market/indicators"
     val listing = path == DISCLOSURES.removeSuffix("/")
     val insider = path == "/api/v1/insider-trades" || path == "/api/v1/insider-trades/rankings"
-    if (!listing && !insider && (!path.startsWith(DISCLOSURES) || '/' in path.removePrefix(DISCLOSURES))) {
+    if (!marketRoute && !listing && !insider && (!path.startsWith(DISCLOSURES) || '/' in path.removePrefix(DISCLOSURES))) {
         return exchange.error(404, "NOT_FOUND", "요청 경로를 찾을 수 없습니다.")
     }
     if (exchange.requestMethod != "GET") {
         exchange.responseHeaders.set("Allow", "GET")
         return exchange.error(405, "METHOD_NOT_ALLOWED", "GET 요청을 사용해 주세요.")
+    }
+    if (marketRoute) {
+        if (!exchange.requestURI.rawQuery.isNullOrEmpty()) {
+            return exchange.error(400, "INVALID_ARGUMENT", "시장 지표에는 조회 조건이 없습니다.")
+        }
+        val items = indicators().items()
+        if (items.all { it.value == null }) {
+            return exchange.error(503, "SERVICE_UNAVAILABLE", "시장 지표를 조회할 수 없습니다. 잠시 후 다시 시도해 주세요.")
+        }
+        return exchange.respond(200, mapOf("items" to items))
     }
     if (listing || insider) {
         val page = try {
@@ -60,7 +89,8 @@ internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, in
                 require(params.put(name, value) == null)
             }
             val today = LocalDate.now(seoul)
-            if (insider) trades.page(path.endsWith("/rankings"), params, today) else index.page(params, today)
+            if (insider) trades?.page(path.endsWith("/rankings"), params, today) ?: throw CoverageUnavailable()
+            else index.page(params, today)
         } catch (_: IllegalArgumentException) {
             return exchange.error(400, "INVALID_ARGUMENT", "조회 조건을 확인해 주세요.")
         } catch (_: CursorExpired) {
@@ -85,11 +115,34 @@ internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, in
     exchange.respond(200, report)
 }
 
-private fun HttpExchange.error(status: Int, code: String, message: String, requestId: String = UUID.randomUUID().toString()) {
+internal fun HttpExchange.error(status: Int, code: String, message: String, requestId: String = UUID.randomUUID().toString()) {
     respond(status, mapOf("code" to code, "message" to message, "requestId" to requestId))
 }
 
-private fun HttpExchange.respond(status: Int, value: Any) {
+internal fun serveStockRankings(exchange: HttpExchange, rankings: StockRankings) {
+    if (exchange.requestMethod != "GET") {
+        exchange.responseHeaders.set("Allow", "GET")
+        return exchange.error(405, "METHOD_NOT_ALLOWED", "GET 요청을 사용해 주세요.")
+    }
+    val page = try {
+        val params = mutableMapOf<String, String>()
+        exchange.requestURI.rawQuery?.takeIf(String::isNotEmpty)?.split('&')?.forEach { pair ->
+            val name = URLDecoder.decode(pair.substringBefore('='), Charsets.UTF_8)
+            val value = URLDecoder.decode(pair.substringAfter('=', ""), Charsets.UTF_8)
+            require(params.put(name, value) == null)
+        }
+        rankings.page(params)
+    } catch (_: IllegalArgumentException) {
+        return exchange.error(400, "INVALID_ARGUMENT", "조회 조건을 확인해 주세요.")
+    } catch (_: RankingExpired) {
+        return exchange.error(410, "CURSOR_EXPIRED", "첫 페이지부터 다시 조회해 주세요.")
+    } catch (_: RankingUnavailable) {
+        return exchange.error(503, "SERVICE_UNAVAILABLE", "종목 순위 자료를 읽을 수 없습니다.")
+    }
+    exchange.respond(200, page)
+}
+
+internal fun HttpExchange.respond(status: Int, value: Any) {
     val bytes = json.toJson(value).toByteArray(Charsets.UTF_8)
     responseHeaders.set("Content-Type", "application/json; charset=utf-8")
     sendResponseHeaders(status, bytes.size.toLong())

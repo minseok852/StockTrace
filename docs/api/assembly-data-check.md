@@ -11,6 +11,10 @@
 
 ### 실제 대조 결과
 
+국회도서관의 국회사무처 공식 공개목록 PDF에서 직위가 국회의장·국회부의장·국회의원인 신고서의 성명을 전수 추출했다. 2025년 299명과 2026년 287명 모두 각 연도의 가공 전 원천 시트·CSV 명단과 일치했다. 이름 중복과 양방향 차집합은 연도별 0건이었다. 이는 해당 정기공개의 신고자 명단이며, 공개 당일 재적 의원 전원의 명단은 별도로 확인해야 한다. 아래 표의 보유 수량은 각 연도 4건을 공식 PDF에서도 확인했다. [2025년 공개목록 PDF](https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=168626&fileNum=3) · [2026년 공개목록 PDF](https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=187346&fileNum=3)
+
+공개목록의 소속 열은 ‘국회’다. 공개 당일 국회도서관에 수록된 의원실 보도자료 중 의원 이름과 정당이 본문에 함께 명시된 경우를 대조했다. 2025년 고유 6명, 2026년 7명을 확인했고, 위성곤 의원은 두 공개일 모두 더불어민주당으로 확인했다. 나머지 의원의 당시 정당과 가공 데이터 재제공 허락은 미확인이다. 서버 기본값은 `EXAMPLE`이다. [2025년 위성곤 의원실](https://lnp.nanet.go.kr/policy/assemblyBodo/detail.do?controlNo=168674) · [2026년 위성곤 의원실](https://lnp.nanet.go.kr/policy/assemblyBodo/detail.do?controlNo=188004)
+
 각 공개분에서 의원·명의 관계·종목을 맞춘 뒤 권리 명세의 보유 수량을 읽었다. 한 명의 서로 다른 종목이 한 셀에 담기는 사례, 괄호 안에 증가·감소 수량이 따로 적힌 사례가 있다. `sourceRecord`는 헤더를 1로 세는 시트 행 또는 CSV 레코드 번호다.
 
 | 의원 | 명의 | 종목 | 2025 수량 | 2026 수량 | 차이 | 원천 위치 2025 → 2026 |
