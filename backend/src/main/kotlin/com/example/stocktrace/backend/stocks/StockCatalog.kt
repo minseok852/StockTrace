@@ -9,7 +9,7 @@ private val shortCode = Regex("[0-9A-Z]{6}")
 fun requireStockCode(value: String): String = value.also { require(shortCode.matches(it)) }
 
 data class Listing(val stockCode: String, val stockName: String, val companyName: String, val isin: String,
-                   val commonShareOn: String? = null)
+                   val commonShareOn: String? = null, val commonSharePeriods: List<CommonSharePeriod>? = null)
 data class DailyClose(val stockCode: String, val date: String, val priceKrw: Long, val changeKrw: Long?,
     val changePercent: BigDecimal?, val volumeShares: Long?, val fetchedAt: String)
 data class Quote(val kind: String, val priceKrw: Long?, val previousCloseKrw: Long?, val changeKrw: Long?,

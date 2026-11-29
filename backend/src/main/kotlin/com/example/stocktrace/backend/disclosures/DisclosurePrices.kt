@@ -1,5 +1,6 @@
 package com.example.stocktrace.backend.disclosures
 
+import com.example.stocktrace.backend.stocks.CommonSharePeriod
 import com.example.stocktrace.backend.stocks.StockDataUnavailable
 import com.example.stocktrace.backend.stocks.StockStore
 import java.math.BigDecimal
@@ -12,7 +13,7 @@ data class ComparisonQuote(val stockCode: String, val securityType: String, val 
                            val tradingDate: String, val kind: String = "CLOSE", val asOf: String? = null)
 
 internal data class PriceBasis(val stockCode: String, val isin: String, val securityType: String,
-                               val from: String, val through: String)
+                               val from: String, val through: String, val parKrw: Long, val issuedShares: Long)
 
 internal fun priceIneligibility(reason: String, unit: BigDecimal?): String? = when {
     reason != "장내매수" && reason != "장내매도" -> "INELIGIBLE_REASON"
@@ -49,7 +50,7 @@ internal fun readPriceBases(lines: Sequence<String>): Map<String, List<PriceBasi
             if (prior != null && prior.copy(day = prior.day.plusDays(1)) == row) {
                 periods[periods.lastIndex] = periods.last().copy(through = row.day.toString())
             } else {
-                periods += PriceBasis(row.code, row.isin, "보통주", row.day.toString(), row.day.toString())
+                periods += PriceBasis(row.code, row.isin, "보통주", row.day.toString(), row.day.toString(), row.par, row.count)
             }
             previous = row
         }
@@ -78,10 +79,35 @@ internal fun DisclosureDetail.withStockPrices(store: StockStore): DisclosureDeta
     val price = close.priceKrw?.takeIf { it > 0 } ?: return this
     val day = close.tradingDate ?: return this
     val observations = priceBases[listing.isin].orEmpty().filter { it.stockCode == stockCode }
-    val basis = observations.singleOrNull { day in it.from..it.through }
-    val type = observations.firstOrNull { it.from <= day }?.securityType
+    val basis = verifiedBasis(stockCode, listing.isin, day, listing.commonSharePeriods.orEmpty(), observations)
+    val type = basis?.securityType ?: observations.firstOrNull { it.from <= day }?.securityType
         ?: listing.commonShareOn?.takeIf { it == day }?.let { "보통주" }
     val quote = type?.takeIf { t -> rows.any { it.securityType == t } }
         ?.let { ComparisonQuote(stockCode, it, price, day) }
     return copy(comparisonQuote = quote, transactions = rows.map { it.copy(priceComparison = it.compare(quote, basis, true)) })
+}
+
+// Manual observations may extend a collected interval only with matching units. A conflicting manual
+// range is discarded in full; the versioned issue register takes precedence on collected days.
+internal fun verifiedBasis(code: String, isin: String, day: String, collected: List<CommonSharePeriod>,
+                          manual: List<PriceBasis>): PriceBasis? {
+    if (manual.isEmpty()) {
+        val period = collected.lastOrNull { day in it.from..it.through && it.parKrw > 0 && it.issuedShares > 0 }
+            ?: return null
+        return PriceBasis(code, isin, "보통주", period.from, period.through, period.parKrw, period.issuedShares)
+    }
+    val automatic = collected.filter { it.parKrw > 0 && it.issuedShares > 0 }
+    val supplements = manual.map { CommonSharePeriod(it.from, it.through, it.parKrw, it.issuedShares) }
+        .filter { extra -> automatic.none { it.from <= extra.through && extra.from <= it.through && !it.sameUnits(extra) } }
+    var range: CommonSharePeriod? = null
+    for (next in (automatic + supplements).sortedBy { it.from }) {
+        if (next.from > day) break
+        val prior = range
+        range = if (prior != null && prior.sameUnits(next) &&
+            next.from <= LocalDate.parse(prior.through).plusDays(1).toString())
+            prior.copy(through = maxOf(prior.through, next.through))
+        else next
+    }
+    return range?.takeIf { day in it.from..it.through }
+        ?.let { PriceBasis(code, isin, "보통주", it.from, it.through, it.parKrw, it.issuedShares) }
 }

@@ -121,10 +121,20 @@ internal fun collectStocks(path: Path, today: LocalDate, fetch: StockFetch) {
                 start = end.plusDays(1)
             }
             check(expectedHistory.isEmpty()) { "기존 종목·거래일 종가 ${expectedHistory.size}건 누락. 게시를 보류합니다." }
-            // Reuse the issue register when collection already needed it for master reconciliation.
-            val evidencedListings = if (issuance.isInitialized()) listings.map { stock ->
-                stock.withCommonShareEvidence(date, issuance.value[stock.isin].orEmpty())
-            } else listings
+            val register = try {
+                issuance.value
+            } catch (failure: InterruptedException) {
+                throw failure
+            } catch (failure: Exception) {
+                // Master reconciliation already succeeded. Quotes can still publish without optional basis evidence.
+                System.err.println("Share basis register unavailable: " + failure.javaClass.simpleName)
+                null
+            }
+            val priorListings = old?.listings.orEmpty().associateBy { it.stockCode }
+            val evidencedListings = listings.map { stock ->
+                val prior = priorListings[stock.stockCode]?.takeIf { it.isin == stock.isin }
+                stock.recordCommonShareDay(date, register?.get(stock.isin).orEmpty(), prior, register != null)
+            }
             val snapshot = StockSnapshot(UUID.randomUUID().toString(), date.toString(), evidencedListings, closes, master.coverage)
             val temp = Files.createTempFile(target.parent, "stock-", ".tmp")
             try {
