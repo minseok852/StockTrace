@@ -1,6 +1,8 @@
 package com.example.stocktrace.backend
 
 import com.example.stocktrace.backend.disclosures.*
+import com.example.stocktrace.backend.assembly.ASSEMBLY
+import com.example.stocktrace.backend.assembly.assemblyApi
 import com.example.stocktrace.backend.market.MarketIndicators
 import com.example.stocktrace.backend.market.MarketSources
 import com.google.gson.GsonBuilder
@@ -36,6 +38,7 @@ fun main(args: Array<String>) {
 
 internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, index: DisclosureList, indicators: () -> MarketIndicators = { market }) {
     val path = exchange.requestURI.path
+    if (path.startsWith(ASSEMBLY)) return assemblyApi.serve(exchange)
     val marketRoute = path == "/api/v1/market/indicators"
     val listing = path == DISCLOSURES.removeSuffix("/")
     if (!marketRoute && !listing && (!path.startsWith(DISCLOSURES) || '/' in path.removePrefix(DISCLOSURES))) {
@@ -88,11 +91,11 @@ internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, in
     exchange.respond(200, report)
 }
 
-private fun HttpExchange.error(status: Int, code: String, message: String, requestId: String = UUID.randomUUID().toString()) {
+internal fun HttpExchange.error(status: Int, code: String, message: String, requestId: String = UUID.randomUUID().toString()) {
     respond(status, mapOf("code" to code, "message" to message, "requestId" to requestId))
 }
 
-private fun HttpExchange.respond(status: Int, value: Any) {
+internal fun HttpExchange.respond(status: Int, value: Any) {
     val bytes = json.toJson(value).toByteArray(Charsets.UTF_8)
     responseHeaders.set("Content-Type", "application/json; charset=utf-8")
     sendResponseHeaders(status, bytes.size.toLong())
