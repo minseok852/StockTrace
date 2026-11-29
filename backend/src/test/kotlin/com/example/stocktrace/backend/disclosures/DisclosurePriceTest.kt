@@ -1,5 +1,6 @@
 package com.example.stocktrace.backend.disclosures
 
+import com.example.stocktrace.backend.stocks.CommonSharePeriod
 import com.example.stocktrace.backend.stocks.Listing
 import com.example.stocktrace.backend.stocks.withCommonShareEvidence
 import com.google.gson.JsonParser
@@ -8,7 +9,7 @@ import org.junit.Test
 
 class DisclosurePriceTest {
     private val quote = ComparisonQuote("123456", "보통주", 100, "2026-11-26")
-    private val period = PriceBasis("123456", "KR7123456001", "보통주", "2026-11-24", "2026-11-26")
+    private val period = PriceBasis("123456", "KR7123456001", "보통주", "2026-11-24", "2026-11-26", 100, 1000)
     private fun row(price: String? = "120", reason: String = "장내매수", day: String? = "2026-11-24",
                     type: String = "보통주") =
         Transaction(1, day, type, reason, 1, price?.toBigDecimal(), PriceComparison("NO_QUOTE"))
@@ -52,5 +53,15 @@ class DisclosurePriceTest {
             val mismatch = row.deepCopy().apply { addProperty(key, wrong) }
             assertNull(stock.withCommonShareEvidence(day, listOf(mismatch)).commonShareOn)
         }
+    }
+
+    @Test fun manualObservationsExtendMatchingCollectedUnitsButCannotOverrideThem() {
+        val collected = listOf(CommonSharePeriod("2026-11-25", "2026-11-26", 100, 1000))
+        val manual = period.copy(from = "2026-11-23", through = "2026-11-25")
+        fun from(extra: PriceBasis) = verifiedBasis(period.stockCode, period.isin,
+            "2026-11-26", collected, listOf(extra))?.from
+        assertEquals("2026-11-23", from(manual))
+        assertEquals("2026-11-25", from(manual.copy(issuedShares = 2000)))
+        assertEquals("2026-11-25", from(manual.copy(through = "2026-11-23")))
     }
 }
