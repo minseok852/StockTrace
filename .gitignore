@@ -1,6 +1,10 @@
 *.iml
 .gradle
 /local.properties
+/app/google-services.json
+/firebase-debug*.log
+/firestore-debug*.log
+/.kotlin/
 /.env
 /.idea/caches
 /.idea/libraries
