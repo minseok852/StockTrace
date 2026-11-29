@@ -11,12 +11,16 @@ import org.junit.rules.TemporaryFolder
 class StockCollectionTest {
     @get:Rule val folder = TemporaryFolder()
     private val day = LocalDate.parse("2026-11-28")
+    private fun dailyIdentity(date: String) =
+        """{"basDt":"$date","mrktCtg":"KOSPI","srtnCd":"005930","isinCd":"KR7005930003","itmsNm":"테스트"}"""
 
     @Test fun collectsFirstAndLastDayOnlyForTheListedSecurity() {
         val path = folder.root.toPath().resolve("dates.json")
         collectStocks(path, day) { endpoint, params ->
             val rows = if (endpoint.contains("Krx")) {
                 listOf("""{"basDt":"20261128","mrktCtg":"KOSPI","srtnCd":"A005930","itmsNm":"테스트","corpNm":"테스트","isinCd":"KR7005930003"}""")
+            } else if ("basDt" in params) {
+                listOf(dailyIdentity(params.getValue("basDt")))
             } else {
                 listOf("20261029", "20261030", "20261128", "20261129").flatMap { date ->
                     listOf("KR7005930003", "OTHER").map { isin -> date to isin }
@@ -40,10 +44,11 @@ class StockCollectionTest {
             val rows = when {
                 endpoint.contains("Krx") && params["basDt"] == "20261128" -> emptyList()
                 endpoint.contains("Krx") -> listOf("""{"basDt":"20261127","mrktCtg":"KOSPI","srtnCd":"A005930","itmsNm":"테스트","corpNm":"테스트법인","isinCd":"KR7005930003"}""")
+                "basDt" in params -> listOf(dailyIdentity(params.getValue("basDt")))
                 params["pageNo"] == "1" -> listOf("""{"srtnCd":"005931","basDt":"20261126","clpr":"1"}""")
                 else -> listOf("""{"srtnCd":"005930","isinCd":"KR7005930003","basDt":"20261127","clpr":"72000","fltRt":"1.25","vs":"100","trqu":"0"}""")
             }
-            val total = if (endpoint.contains("Krx")) rows.size else 2
+            val total = if ("basDt" in params) rows.size else 2
             JsonParser.parseString("""{"response":{"header":{"resultCode":"00"},"body":{"pageNo":${params["pageNo"]},"totalCount":$total,"items":{"item":[${rows.joinToString()}]}}}}""").asJsonObject
         }
         collectStocks(path, day, fetch)

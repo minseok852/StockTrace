@@ -17,6 +17,17 @@ powershell -NoProfile -File .\tools\check-dart.ps1 -All
 Invoke-RestMethod http://127.0.0.1:8080/api/v1/disclosures/20260731000755
 ```
 
+## 종목 수집과 조회
+
+서버 프로세스 환경의 `DATA_GO_KR_SERVICE_KEY`에 금융위 상장종목정보·주식시세정보·주식발행정보에 승인된 디코딩 키를 설정한다. `STOCK_SNAPSHOT_PATH`는 수집기와 서버에서 같은 절대 경로로 지정한다.
+
+```powershell
+.\gradlew.bat -p backend run --args="collect-stocks 2026-09-29"
+.\gradlew.bat -p backend run
+```
+
+날짜를 생략하면 한국 날짜로 수집한다. 수집기에서 미확인 종목을 보고하면 코드와 ISIN을 원자료에서 확인한 뒤 재실행한다. 새 게시가 성공하기 전까지 서버는 직전 파일을 읽는다. 조회 예시는 `GET /api/v1/stocks?codes=005930,900140`이다. [종목 API 계약](../docs/api/api-design.md)
+
 ## 시장 지표
 
 서버를 시작하는 프로세스의 환경 변수 `DATA_GO_KR_SERVICE_KEY`에 금융위원회 지수시세정보의 디코딩 키를, `KOREAEXIM_AUTH_KEY`에 한국수출입은행 인증키를 설정한다. 서버는 첫 조회 시 지표를 수집하고 메모리에서 결과를 공유한다. 세 행 모두 정상일 때 한 시간, 일부 또는 전체 실패 시 5분이 지나면 다음 요청에서 다시 수집한다. 서버 재시작 시 보관값은 초기화된다. 지수는 최근 30일 범위에서 종합지수 이름을 정확히 일치시킨다. 환율은 한국 날짜로 오늘부터 14일 전까지 조회해 최근 두 고시값을 찾는다. 비교값만 확인할 수 없으면 차액은 null이다.

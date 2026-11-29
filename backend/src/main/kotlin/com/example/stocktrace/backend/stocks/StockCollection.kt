@@ -22,7 +22,7 @@ internal typealias StockFetch = (String, Map<String, String>) -> JsonObject
 private const val listingsApi = "GetKrxListedInfoService_V2/getItemInfo_V2"
 private const val pricesApi = "GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2"
 
-private fun JsonObject.field(name: String): String? =
+internal fun JsonObject.field(name: String): String? =
     get(name)?.takeUnless { it.isJsonNull }?.asString?.trim()?.takeIf { it.isNotEmpty() && it != "-" }
 
 private fun pages(endpoint: String, params: Map<String,String>, fetch: StockFetch): List<JsonObject> {
@@ -47,20 +47,18 @@ private fun pages(endpoint: String, params: Map<String,String>, fetch: StockFetc
     return rows
 }
 
-private fun shortCode(raw: String): String =
+internal fun shortCode(raw: String): String =
     requireStockCode(if (raw.length == 7 && raw.startsWith('A')) raw.substring(1) else raw)
 
-private fun listedOn(day: LocalDate, fetch: StockFetch): List<Listing> {
+private fun listedOn(day: LocalDate, fetch: StockFetch): List<JsonObject> {
     val date = day.format(BASIC_ISO_DATE)
     val rows = pages(listingsApi, mapOf("basDt" to date), fetch)
     return rows.filter {
         check(it.field("basDt") == date)
-        requireNotNull(it.field("mrktCtg")) in setOf("KOSPI", "KOSDAQ", "KONEX")
-    }.map {
-        Listing(shortCode(it.field("srtnCd")!!), it.field("itmsNm")!!, it.field("corpNm")!!, it.field("isinCd")!!)
+        requireNotNull(it.field("mrktCtg")) in listedMarkets
     }.also {
         check(rows.isEmpty() || it.isNotEmpty())
-        check(it.distinctBy(Listing::stockCode).size == it.size)
+        check(it.distinctBy { row -> shortCode(row.field("srtnCd")!!) }.size == it.size)
     }
 }
 
@@ -71,19 +69,32 @@ internal fun collectStocks(path: Path, today: LocalDate, fetch: StockFetch) {
         checkNotNull(channel.tryLock()) { "종목 수집이 이미 진행 중입니다." }.use {
             val windowStart = today.minusDays(29)
             var date = today
-            var listings = listedOn(date, fetch)
-            while (listings.isEmpty() && date > windowStart) {
+            var basic = listedOn(date, fetch)
+            while (basic.isEmpty() && date > windowStart) {
                 date = date.minusDays(1)
-                listings = listedOn(date, fetch)
+                basic = listedOn(date, fetch)
             }
-            check(listings.isNotEmpty()) { "기준일의 전체 종목 목록이 없습니다." }
+            check(basic.isNotEmpty()) { "기준일의 전체 종목 목록이 없습니다." }
+            val asOf = mapOf("basDt" to date.format(BASIC_ISO_DATE))
+            val daily = pages(pricesApi, asOf, fetch)
+            check(daily.isNotEmpty()) { "기준일 시세 목록 미수신: 게시를 보류합니다." }
+            val master = resolveStockMaster(date, basic, daily) {
+                pages("GetStocIssuInfoService_V3/getItemBasiInfo_V3", asOf, fetch)
+            }
+            val listings = master.listings
             val old = if (Files.exists(target)) readStockSnapshot(target) else null
             check(old == null || old.catalogDate <= date.toString())
             // Backfill interrupted collection intervals before comparing consecutive market days.
             val from = minOf(windowStart, old?.catalogDate?.let(LocalDate::parse) ?: windowStart)
             val identity = listings.associate { it.stockCode to it.isin }
+            if (old?.catalogDate == date.toString()) {
+                val missing = old.listings.filter { identity[it.stockCode] != it.isin }
+                check(missing.isEmpty()) { "동일 기준일에 기존 확인 종목 누락: ${missing.joinToString { it.stockCode }}. 게시를 보류합니다." }
+            }
             val unchanged = old?.listings.orEmpty().filter { it.isin == identity[it.stockCode] }.map { it.stockCode }.toSet()
-            val closes = old?.closes.orEmpty().filter { it.stockCode in unchanged && it.date < from.toString() }.toMutableList()
+            val previousCloses = old?.closes.orEmpty().filter { it.stockCode in unchanged }
+            val closes = previousCloses.filter { it.date < from.toString() }.toMutableList()
+            val expectedHistory = previousCloses.filter { it.date >= from.toString() }.mapTo(mutableSetOf()) { it.stockCode to it.date }
             var start = from
             while (start <= today) {
                 val end = minOf(start.plusDays(29), today)
@@ -93,7 +104,8 @@ internal fun collectStocks(path: Path, today: LocalDate, fetch: StockFetch) {
                 val rows = pages(pricesApi, params, fetch)
                 val fetched = Instant.now().toString()
                 val bySecurityAndDate = mutableMapOf<Pair<String,String>, DailyClose>()
-                for (row in rows) {
+                val exactDay = if (date in start..end) daily else emptyList()
+                for (row in rows.asSequence() + exactDay.asSequence()) {
                     val code = row.field("srtnCd") ?: continue
                     val isin = identity[code] ?: continue
                     if (row.field("isinCd") != isin) continue
@@ -105,10 +117,12 @@ internal fun collectStocks(path: Path, today: LocalDate, fetch: StockFetch) {
                     val prior = bySecurityAndDate.put(code to close.date, close)
                     check(prior == null || prior == close) { "같은 종목·거래일의 종가가 다릅니다." }
                 }
+                expectedHistory.removeAll(bySecurityAndDate.keys)
                 closes += bySecurityAndDate.values
                 start = end.plusDays(1)
             }
-            val snapshot = StockSnapshot(UUID.randomUUID().toString(), date.toString(), listings, closes)
+            check(expectedHistory.isEmpty()) { "기존 종목·거래일 종가 ${expectedHistory.size}건 누락. 게시를 보류합니다." }
+            val snapshot = StockSnapshot(UUID.randomUUID().toString(), date.toString(), listings, closes, master.coverage)
             val temp = Files.createTempFile(target.parent, "stock-", ".tmp")
             try {
                 Files.newBufferedWriter(temp).use { stockJson.toJson(snapshot, it) }
