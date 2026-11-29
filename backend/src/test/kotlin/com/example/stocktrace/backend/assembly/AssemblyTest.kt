@@ -1,0 +1,171 @@
+package com.example.stocktrace.backend.assembly
+
+import com.example.stocktrace.backend.serve
+import com.example.stocktrace.backend.disclosures.DartArchiveRepository
+import com.example.stocktrace.backend.disclosures.DisclosureList
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.net.URI
+import java.net.http.*
+import java.nio.file.Path
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+
+class AssemblyTest {
+    @Test fun invalidConfiguredPathIsAServiceError() {
+        val api = configuredAssemblyApi("bad\u0000path")
+        server.createContext("/api/v1/assembly/years") { exchange -> exchange.use(api::serve) }
+        assertEquals("SERVICE_UNAVAILABLE", get("years", 503)["code"].asString)
+    }
+    @Test fun configuredSnapshotDisappearsRecoversAndExpiresOldCursor() {
+        val directory = java.nio.file.Files.createTempDirectory("assembly-test")
+        val path = directory.resolve("annual.json")
+        val api = configuredAssemblyApi(path.toString())
+        for (route in listOf("years", "members", "stocks", "parties")) {
+            server.createContext("/api/v1/assembly/" + route) { exchange -> exchange.use(api::serve) }
+        }
+        try {
+            assertEquals("SERVICE_UNAVAILABLE", get("years", 503)["code"].asString)
+            val gson = com.google.gson.GsonBuilder().serializeNulls().create()
+            val text = gson.toJson(mapOf("stocks" to assemblyExamples.stocks, "years" to assemblyExamples.years))
+            java.nio.file.Files.writeString(path, text)
+            val cursor = get("members?year=2026&limit=1")["nextCursor"].asString
+            fun reformShares() = get("stocks?year=2026&partyId=reform")["items"].asJsonArray.single().asJsonObject["shares"].asLong
+            fun reformCount() = get("parties?year=2026")["items"].asJsonArray.map { it.asJsonObject }
+                .single { it["partyId"].asString == "reform" }["memberCount"].asInt
+            assertEquals(680L, reformShares())
+            assertEquals(1, reformCount())
+            java.nio.file.Files.delete(path)
+            assertEquals("SERVICE_UNAVAILABLE", get("years", 503)["code"].asString)
+            java.nio.file.Files.writeString(path, "{}")
+            assertEquals("SERVICE_UNAVAILABLE", get("years", 503)["code"].asString)
+            java.nio.file.Files.writeString(path, text.replace("democratic", "reform"))
+            assertEquals(2, get("years").getAsJsonArray("items").size())
+            assertEquals(1920L, reformShares())
+            assertEquals(2, reformCount())
+            assertEquals("CURSOR_EXPIRED", get("members?year=2026&limit=1&cursor=" + cursor, 410)["code"].asString)
+            java.nio.file.Files.writeString(path, """{"stocks":{},"years":[]}""")
+            assertEquals("CURSOR_EXPIRED", get("members?year=2026&limit=1&cursor=" + cursor, 410)["code"].asString)
+            java.nio.file.Files.writeString(path, text.replace("ex-1", "bad/id"))
+            assertEquals("SERVICE_UNAVAILABLE", get("years", 503)["code"].asString)
+        } finally {
+            java.nio.file.Files.deleteIfExists(path)
+            java.nio.file.Files.delete(directory)
+        }
+    }
+    @Test fun partialHoldingKeepsConfirmedQuantityAndHolder() {
+        val report = assemblyExamples.years.first()
+        val row = report.members.first().holdings!!.first()
+        val member = report.members.first().copy(holdings = listOf(row.copy(quantity = 100), row.copy(quantity = null)))
+        val partial = report.copy(members = listOf(member))
+        assertEquals(100L, partial.totals(null, "005930")["shares"])
+        assertEquals(1, partial.totals(null, "005930")["holderCount"])
+        assertEquals("PARTIAL", partial.coverage(null, "005930"))
+        assertNull(member.positions().single().quantity)
+    }
+
+    @Test fun compareByVerifiedStockAndOwnerAcrossYears() {
+        val before = assemblyExamples.years.last()
+        val member = before.members.first()
+        val row = member.holdings!!.first()
+        val unknown = Holding(row.position.copy(code = null, name = "미확인 종목"), 10)
+        val old = before.copy(members = listOf(member.copy(holdings = listOf(row, unknown))))
+        val renamed = row.copy(position = row.position.copy(name = "변경된 표시명"), quantity = row.quantity!! + 20)
+        val now = member.copy(holdings = listOf(renamed, unknown))
+        val current = old.copy(year = old.year + 1, members = listOf(now))
+        val reports = AssemblyReports(listOf(old, current), assemblyExamples.stocks)
+        val items = reports.detail(current, now)["items"] as List<*>
+        val rows = items.map { it as Map<*, *> }
+        assertEquals(20L, rows.single { it["stockCode"] == "005930" }["deltaShares"])
+        assertTrue(rows.filter { it["stockCode"] == null }.all { it["comparisonStatus"] == "UNKNOWN" })
+    }
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        val repo = DartArchiveRepository(Path.of("build/unused-assembly-test"))
+        val index = DisclosureList()
+        createContext("/") { exchange -> exchange.use { serve(it, repo, index) } }
+        start()
+    }
+    private val client = HttpClient.newHttpClient()
+    @After fun close() { server.stop(0); client.close() }
+
+    private fun get(path: String, status: Int = 200): JsonObject {
+        val uri = URI("http://127.0.0.1:" + server.address.port + "/api/v1/assembly/" + path)
+        val result = client.send(HttpRequest.newBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofString())
+        assertEquals(result.body(), status, result.statusCode())
+        return JsonParser.parseString(result.body()).asJsonObject
+    }
+
+    @Test fun exampleTotalsAndYearlyAffiliation() {
+        val years = get("years").getAsJsonArray("items")
+        assertEquals(listOf(2026, 2025), years.map { it.asJsonObject["year"].asInt })
+        assertTrue(years.all { it.asJsonObject["dataMode"].asString == "EXAMPLE" })
+        val totals = get("stocks/005930/parties?year=2026")
+        assertEquals(1920L, totals["shares"].asLong)
+        assertEquals(2, totals["holderCount"].asInt)
+        val filtered = get("stocks?year=2026&partyId=reform").getAsJsonArray("items").first().asJsonObject
+        assertEquals(680L, filtered["deltaShares"].asLong)
+        assertEquals(6, get("parties?year=2026").getAsJsonArray("items").size())
+    }
+
+    @Test fun detailPreservesFamilyAndUnknownAndUnlinked() {
+        val rows = get("members/ex-1/holdings?year=2026").getAsJsonArray("items").map { it.asJsonObject }
+        assertEquals(80L, rows.single { it["relationship"].asString == "SPOUSE" }["shares"].asLong)
+        val lg = rows.single { it["stockCode"].asString == "066570" }
+        assertEquals(320L, lg["previousShares"].asLong)
+        assertTrue(lg["shares"].isJsonNull && lg["deltaShares"].isJsonNull)
+        assertEquals("UNKNOWN", lg["comparisonStatus"].asString)
+        val missing = get("members/ex-3/holdings?year=2026")
+        assertEquals("UNLINKED", missing["reportStatus"].asString)
+        assertTrue(missing["sourceUrl"].isJsonNull && missing.getAsJsonArray("items").size() == 0)
+        assertEquals("UNAVAILABLE", get("stocks?year=2026&partyId=other")["coverage"].asString)
+    }
+
+    @Test fun pagingFiltersAndErrors() {
+        val first = get("members?year=2026&limit=1")
+        val cursor = first["nextCursor"].asString
+        val next = get("members?year=2026&limit=1&cursor=" + cursor)
+        assertNotEquals(first["items"], next["items"])
+        assertEquals("INVALID_ARGUMENT", get("members?year=2025&limit=1&cursor=" + cursor, 400)["code"].asString)
+        assertEquals(0, get("members?year=2026&reportStatus=UNLINKED&stockCode=005930")["total"].asInt)
+        assertEquals("INVALID_ARGUMENT", get("members", 400)["code"].asString)
+        assertEquals("NOT_FOUND", get("members?year=1999", 404)["code"].asString)
+        assertEquals("NOT_FOUND", get("stocks/999999/parties?year=2026", 404)["code"].asString)
+    }
+
+    @Test fun verifiedEmptyAndMissingDataDiffer() {
+        val parties = get("parties?year=2026").getAsJsonArray("items").map { it.asJsonObject }
+        val missing = parties.single { it["partyId"].asString == "other" }
+        assertEquals(1, missing["memberCount"].asInt)
+        assertTrue(missing["stockCount"].isJsonNull)
+        val empty = parties.single { it["partyId"].asString == "progressive" }
+        assertEquals("COMPLETE", empty["coverage"].asString)
+        assertEquals(0, empty["stockCount"].asInt)
+        assertEquals("PARTIAL", get("stocks?year=2026")["coverage"].asString)
+    }
+
+    @Test fun readFailureAndEmptyCatalog() {
+        val unavailable = AssemblyApi { throw java.io.IOException("test") }
+        // Mount on a supported route so the failure occurs during the repository read.
+        server.createContext("/api/v1/assembly/years") { exchange ->
+            exchange.use { unavailable.serve(it) }
+        }
+        assertEquals("SERVICE_UNAVAILABLE", get("years", 503)["code"].asString)
+        server.removeContext("/api/v1/assembly/years")
+        val empty = AssemblyApi { AssemblyReports(emptyList(), emptyMap()) }
+        server.createContext("/api/v1/assembly/years") { exchange -> exchange.use { empty.serve(it) } }
+        assertEquals(0, get("years").getAsJsonArray("items").size())
+    }
+
+    @Test fun unconfirmedAffiliationLimitsPartyBreakdown() {
+        val report = assemblyExamples.years.first()
+        val unknown = report.members.first().copy(party = null)
+        val snapshot = report.copy(members = listOf(unknown))
+        val breakdown = assemblyExamples.stockParties(snapshot, "005930")
+        assertEquals("PARTIAL", breakdown["coverage"])
+        assertEquals(1, breakdown["holderCount"])
+        assertEquals(emptyList<Fields>(), breakdown["items"])
+    }
+}

@@ -1,5 +1,7 @@
 package com.example.stocktrace.backend
 
+import com.example.stocktrace.backend.assembly.ASSEMBLY
+import com.example.stocktrace.backend.assembly.assemblyApi
 import com.example.stocktrace.backend.disclosures.*
 import com.example.stocktrace.backend.rankings.*
 import com.example.stocktrace.backend.stocks.StockStore
@@ -46,6 +48,7 @@ private val stockRankings by lazy {
 
 internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, index: DisclosureList, indicators: () -> MarketIndicators = { market }) {
     val path = exchange.requestURI.path
+    if (path.startsWith(ASSEMBLY)) return assemblyApi.serve(exchange)
     if (path == "/api/v1/stocks/rankings") return serveStockRankings(exchange, stockRankings)
     val marketRoute = path == "/api/v1/market/indicators"
     val listing = path == DISCLOSURES.removeSuffix("/")
@@ -99,7 +102,7 @@ internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, in
     exchange.respond(200, report)
 }
 
-private fun HttpExchange.error(status: Int, code: String, message: String, requestId: String = UUID.randomUUID().toString()) {
+internal fun HttpExchange.error(status: Int, code: String, message: String, requestId: String = UUID.randomUUID().toString()) {
     respond(status, mapOf("code" to code, "message" to message, "requestId" to requestId))
 }
 
@@ -126,7 +129,7 @@ internal fun serveStockRankings(exchange: HttpExchange, rankings: StockRankings)
     exchange.respond(200, page)
 }
 
-private fun HttpExchange.respond(status: Int, value: Any) {
+internal fun HttpExchange.respond(status: Int, value: Any) {
     val bytes = json.toJson(value).toByteArray(Charsets.UTF_8)
     responseHeaders.set("Content-Type", "application/json; charset=utf-8")
     sendResponseHeaders(status, bytes.size.toLong())
