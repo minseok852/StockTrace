@@ -27,4 +27,6 @@
 
 요청 경로, 필드 매핑과 오류 처리 기준은 [내부·외부 API 명세](./api-design.md)에 있다.
 
-종목 순위는 금융위원회 시세의 게시 스냅샷을 읽고, 관심 등록 계정 수는 Firestore의 문서 경로만 조회해 계산한다. 순위 라우트는 로컬 시세 표본과 Firestore HTTP 대역으로 검증했다. 실제 프로젝트 권한과 공급처 인증 데이터는 별도 검증 대상이다. [Firestore runQuery](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.databases.documents/runQuery)
+종목 순위는 금융위원회 시세의 게시 스냅샷을 읽는다. 2026-09-29 기준 2,872종목의 실수집 검증본으로 거래량순 58쪽(2,872건), 상승순 17쪽(842건), 하락순 35쪽(1,740건)을 HTTP로 조회했다. 각 페이지의 순번·종목코드·가격·등락률·거래량이 스냅샷에서 별도로 계산한 결과와 일치했다. 동점이 페이지를 넘은 34곳에서도 종목코드 오름차순을 유지했다.
+
+관심 등록순은 Firestore의 관심 문서 경로를 조회해 종목별 계정 수를 센다. 2026-11-29 Pixel 앱에서 삼성전자(`005930`)를 등록하고 앱을 강제 종료한 뒤 재실행해 해제했다. 같은 JVM 서버에서 매 단계 새 첫 페이지를 조회한 결과는 등록 전 목록에서 제외, 등록 후 1위(1명), 재실행 후 1위(1명), 해제 후 빈 목록이었다. 네 단계 모두 Firestore 직접 조회와 순위 API가 HTTP 200이었고 전체 집계가 일치했다. 복수 계정 동률과 페이지 도중 하트 수 변경은 고정 테스트 데이터로 검증했다. [Firestore runQuery](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.databases.documents/runQuery)
