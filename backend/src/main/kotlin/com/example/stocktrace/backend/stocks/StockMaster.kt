@@ -37,10 +37,21 @@ private fun JsonObject.issuerFor(quote: JsonObject, date: LocalDate, basicIssuer
     return existing.filter { it.field("mrktCtg") == quote.field("mrktCtg") }.map { it.required("corpNm") }.distinct().singleOrNull()
 }
 
+internal fun Listing.withCommonShareEvidence(day: LocalDate, records: List<JsonObject>): Listing {
+    val issue = records.singleOrNull() ?: return this
+    val date = day.format(BASIC_ISO_DATE)
+    val start = issue.field("lstgDt") ?: return this
+    val end = issue.field("lstgAbolDt")
+    if (issue.field("basDt") != date || issue.field("itmsShrtnCd") != stockCode ||
+        issue.field("isinCd") != isin || issue.field("scrsItmsKcd") != "0101" ||
+        !start.matches(Regex("[0-9]{8}")) || start == "00000000" || start > date || (end != null && end <= date)) return this
+    return copy(commonShareOn = day.toString())
+}
+
 internal fun resolveStockMaster(date: LocalDate, basic: List<JsonObject>, daily: List<JsonObject>,
     issuanceByIsin: () -> Map<String?, List<JsonObject>>): StockMaster {
     val stocks = basic.map {
-        Listing(shortCode(it.required("srtnCd")), it.required("itmsNm"), it.required("corpNm"), it.required("isinCd"))
+        Listing(shortCode(it.required("srtnCd")), it.required("itmsNm"), it.required("corpNm"), it.required("isinCd"), it.field("crno"))
     }.associateBy { it.stockCode }.toMutableMap()
     val basicCount = stocks.size
     val markets = basic.associate { shortCode(it.required("srtnCd")) to it.required("mrktCtg") }
@@ -68,7 +79,7 @@ internal fun resolveStockMaster(date: LocalDate, basic: List<JsonObject>, daily:
         val matches = issuanceByIsin()[isin].orEmpty()
         val issuer = matches.singleOrNull()?.issuerFor(quote, date, basicIssuers)
         if (issuer != null) {
-            stocks[code] = Listing(code, name, issuer, isin)
+            stocks[code] = Listing(code, name, issuer, isin, matches.single().field("crno"))
             continue
         }
         val notice = if (matches.isEmpty()) notices.singleOrNull {

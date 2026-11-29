@@ -5,7 +5,6 @@ import org.w3c.dom.Element
 import org.xml.sax.SAXException
 import org.xml.sax.SAXParseException
 import org.xml.sax.helpers.DefaultHandler
-import java.math.BigDecimal
 import java.math.RoundingMode
 import java.io.IOException
 import java.nio.file.Files
@@ -131,11 +130,7 @@ private fun transaction(rowNo: Int, cells: Map<String, Element>): Transaction {
     val reason = cells["RPT_RSN"].value().orEmpty().removeSuffix("(+)").removeSuffix("(-)").trim()
     val price = cells["ACI_AMT2"].value()?.replace(Regex("[,\\s]"), "")
         ?.replace(Regex("(?:\\(원\\)|원|\\(\\))$"), "")?.toBigDecimalOrNull()
-    val status = when {
-        reason !in setOf("장내매수", "장내매도") -> "INELIGIBLE_REASON"
-        price == null || price <= BigDecimal.ZERO -> "NO_UNIT_PRICE"
-        else -> "NO_QUOTE"
-    }
+    val status = priceIneligibility(reason, price) ?: "NO_QUOTE"
     return Transaction(rowNo, cells["MDF_DM"].date(), cells["STR_KND"].value().orEmpty(),
         reason, cells["MDF_STK_CNT"].quantity(), price, PriceComparison(status))
 }

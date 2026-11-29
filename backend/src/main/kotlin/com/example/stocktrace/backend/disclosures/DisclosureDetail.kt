@@ -16,11 +16,10 @@ data class DisclosureDetail(
     val holdings: Holdings,
     val transactions: List<Transaction>?,
     @Transient internal val executiveKey: String? = null,
+    val latestReceiptNo: String? = null,
+    val comparisonQuote: ComparisonQuote? = null,
 ) {
     val sourceUrl = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=$receiptNo"
-    // The local DART archives do not include the correction chain or daily quotes.
-    val latestReceiptNo: String? = null
-    val comparisonQuote: Nothing? = null
 }
 
 data class Holdings(

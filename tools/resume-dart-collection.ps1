@@ -28,6 +28,13 @@ try {
     $ProgressPreference = 'SilentlyContinue'
     if ($ResponseFile) {
         while ($null -ne ($request = [Console]::ReadLine())) {
+            if ($request -match '^viewer\?rcpNo=([0-9]{14})$') {
+                try {
+                    Get-DartResponse ('https://dart.fss.or.kr/dsaf001/main.do?rcpNo=' + $Matches[1]) $ResponseFile
+                    Write-Output 'OK'
+                } catch { Write-Output $_.Exception.Message }
+                continue
+            }
             if ($request -notmatch '^(corpCode\.xml|list\.json|document\.xml)\?[a-zA-Z0-9_=&]*$') {
                 throw 'Invalid OpenDART request.'
             }
