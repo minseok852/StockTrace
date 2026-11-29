@@ -40,3 +40,7 @@
 같은 날 10:46~10:47 KST에 명세의 두 계정 검증도 수행했다. A만 삼성전자를 등록한 상태에서 Pixel 앱의 B가 같은 종목을 등록하고 해제했다. 같은 JVM 서버에 매번 커서 없이 요청한 관심 순위 첫 페이지에서 삼성전자는 계속 1위였고 `favoriteCount`는 1 → 2 → 1이었다. 세 단계 모두 순위 API와 Firestore 직접 조회가 HTTP 200을 반환했고 첫 페이지 전체가 독립 집계와 일치했다. 등록 시 서로 다른 두 계정의 문서를 확인했고, B 해제 후에는 원래 A의 문서만 남았다.
 
 변경분 수집으로 전환한 서버에서도 같은 Pixel 등록·해제 과정을 다시 실행했다. 서버는 Firestore Listen의 `read_time`에서 조회를 재개했고, 각 단계의 새 첫 페이지가 독립적인 `runQuery` 집계(1 → 2 → 1)와 일치했다. 로컬 gRPC 대역에서 최초 문서 100개를 읽은 뒤 하트 변경이 없는 10초 구간에 첫 페이지 5,000건을 보냈다. 전송 500 TPS, 구간 내 성공 496.9 TPS, 응답시간 p50 79.72 ms·p95 130.16 ms, 전체 성공 5,000건·실패 0건이었다. 변경분 확인은 205회였고 추가 전체 조회와 변경 문서 전송은 각각 0건이었다. 대역은 응답마다 45 ms를 지연시켰다. [Firestore Listen과 재개 시각](https://github.com/googleapis/googleapis/blob/master/google/firestore/v1/firestore.proto)
+
+### DART 정정 전후 본문 연결
+
+2026-11-29 KST에 11월 27~29일 D002 전체 이력 98건과 유효 공시 97건을 대조했다. DART 뷰어의 본문 선택 목록(`select#family`)에서 원공시와 정정본 양쪽이 같은 두 접수번호를 가리켰다. 원공시의 설치본 상세는 예상대로 `latestReceiptNo: "20261127001233"`, 정정본 상세는 null이었다. 두 상세 모두 HTTP 200, 각자 원문 주소와 11월 27일 472주 변동 한 행을 반환했다. 같은 날 무관한 접수번호 `20261127002011`은 HTTP 200, 연결 null, 거래 12행이었다. 조회 시에는 서버 수집본을 재사용한다. 다중 정정과 모호성·순환은 합성 테스트로 확인했다. [원공시](https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127000031) · [정정본](https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261127001233) · [OpenDART 공시검색](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019001)

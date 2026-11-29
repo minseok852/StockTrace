@@ -37,7 +37,7 @@ internal fun readSnapshot(directory: Path): DisclosureSnapshot? {
 }
 
 private data class Filing(val id: String, val date: String, val code: String, val corp: String, val name: String,
-    val correction: Boolean, val excluded: Boolean)
+    val correction: Boolean, val excluded: Boolean, val superseded: Boolean)
 
 private class DartHttp(private val key: String) {
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
@@ -156,7 +156,7 @@ private class OpenDart(val send: (String,String) -> ByteArray) {
                 val date = LocalDate.parse(row["rcept_dt"].asString, BASIC_ISO_DATE)
                 check(date in start..end)
                 val filing = Filing(id, date.toString(), code, corp, row["corp_name"].asString,
-                    "정정" in row["report_nm"].asString, '철' in remark || '정' in remark)
+                    "정정" in row["report_nm"].asString, '철' in remark || '정' in remark, '정' in remark && '철' !in remark)
                 check(reports.put(id, filing) == null) { "중복된 접수번호 $id" }
             }
             page++
@@ -201,7 +201,7 @@ private fun collectWithWindowsHttp(directory: Path, today: LocalDate, key: Strin
         try {
             worker.outputWriter(Charsets.US_ASCII).use { requests ->
                 worker.inputReader(Charsets.US_ASCII).use { replies ->
-                    collectDisclosures(directory, today) { endpoint, query ->
+                    fun fetch(endpoint: String, query: String): ByteArray {
                         requests.write("$endpoint?$query")
                         requests.newLine()
                         requests.flush()
@@ -210,8 +210,9 @@ private fun collectWithWindowsHttp(directory: Path, today: LocalDate, key: Strin
                             check(status.startsWith("OpenDART request failed")) { "Windows HTTP 응답 형식 오류" }
                             throw IOException(status)
                         }
-                        Files.readAllBytes(responseFile)
+                        return Files.readAllBytes(responseFile)
                     }
+                    collectDisclosures(directory, today, ::fetch) { id -> fetch("viewer", "rcpNo=$id").decodeToString() }
                 }
             }
         } finally {
@@ -247,6 +248,11 @@ private fun writeSnapshot(directory: Path, snapshot: DisclosureSnapshot) {
 }
 
 internal fun collectDisclosures(directory: Path, today: LocalDate, request: (String,String) -> ByteArray) {
+    collectDisclosures(directory, today, request, DartViewer()::fetch)
+}
+
+internal fun collectDisclosures(directory: Path, today: LocalDate, request: (String,String) -> ByteArray,
+                                viewer: (String) -> String) {
     val dart = OpenDart(request)
     Files.createDirectories(directory)
     FileChannel.open(directory.resolve("collect.lock"), CREATE, WRITE).use { channel ->
@@ -267,6 +273,7 @@ internal fun collectDisclosures(directory: Path, today: LocalDate, request: (Str
                 .mapValues { (_, codes) -> codes.singleOrNull() }
             val archive = DartArchiveRepository(directory)
             val effective = mutableMapOf<String,Filing>()
+            val historical = mutableMapOf<String,Filing>()
             val missing = mutableListOf<String>()
             var historyCount = 0
             var from = start
@@ -278,7 +285,10 @@ internal fun collectDisclosures(directory: Path, today: LocalDate, request: (Str
                 historyCount += history.size
                 for (filing in history.values) {
                     if (!Files.isRegularFile(directory.resolve("${filing.id}.zip"))) missing += filing.id
-                    if (filing.id !in latest || filing.excluded) continue
+                    if (filing.id !in latest || filing.excluded) {
+                        historical[filing.id] = filing
+                        continue
+                    }
                     check(issuers.getOrPut(filing.code) { filing.corp } == filing.corp)
                     effective[filing.id] = filing
                 }
@@ -299,7 +309,17 @@ internal fun collectDisclosures(directory: Path, today: LocalDate, request: (Str
                 return filing.toItem(detail)
             }
             val items = effective.mapValues { (_, filing) -> readItem(filing) }.toMutableMap()
-            fun publish() = writeSnapshot(directory, DisclosureSnapshot(start.toString(), today.toString(), items.values.toList(), issuers))
+            val corrections = effective.values.filter { it.correction }.mapTo(mutableSetOf()) { it.id }
+            val links = mutableMapOf<String,String>()
+            for (filing in historical.values.filter { it.superseded }) {
+                val page = try { viewer(filing.id) } catch (_: IOException) {
+                    System.err.println("정정 연결 확인 보류 ${filing.id}")
+                    continue
+                }
+                latestCorrection(filing.id, page, effective.keys, corrections)?.let { links[filing.id] = it }
+            }
+            val historicalItems = historical.mapValues { (_, filing) -> filing.toItem(null) }
+            fun publish() = writeSnapshot(directory, DisclosureSnapshot(start.toString(), today.toString(), items.values.toList(), issuers, links, historicalItems))
             publish()
             println("목록 저장 완료 $start ~ $today · 유효 공시 ${items.size}건")
 
