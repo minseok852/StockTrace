@@ -76,6 +76,39 @@ class StockMasterTest {
         }
     }
 
+    @Test fun nextDayRemovalRequiresOfficialEndOfListingForTheSameSecurity() {
+        val path = dir.root.toPath().resolve("published.json")
+        val previous = StockSnapshot("previous", "2026-03-09",
+            listOf(Listing("000015", "본주우", "발행법인", "KR7000011005")),
+            listOf(DailyClose("000015", "2026-03-09", 1200, null, null, null, "2026-03-09T08:00:00Z")))
+        val ended = issue.replace("\"lstgAbolDt\":\"\"", "\"lstgAbolDt\":\"20260310\"")
+        fun update(issueRow: String?) {
+            val delegate = fetch(issueRow)
+            collectStocks(path, day) { endpoint, params ->
+                delegate(endpoint, params).also { reply ->
+                    if (endpoint.contains("Price")) {
+                        val body = reply["response"].asJsonObject["body"].asJsonObject
+                        body["items"].asJsonObject["item"].asJsonArray.remove(0)
+                        body.addProperty("totalCount", 1)
+                    }
+                }
+            }
+        }
+        Files.writeString(path, stockJson.toJson(previous))
+        val original = Files.readAllBytes(path)
+        for (unconfirmed in listOf(null, issue, ended.replace("20260310", "20260311"),
+            ended.replace("\"lstgAbolDt\":\"20260310\"", "\"lstgAbolDt\":\"20260309\""),
+            ended.replace("\"lstgAbolDt\":\"20260310\"", "\"lstgAbolDt\":\"20260311\""),
+            ended.replace("000015","000115"), ended.replace("KR7000011005","KR7000011006"))) {
+            val error = assertThrows(IllegalStateException::class.java) { update(unconfirmed) }
+            assertTrue(error.message.orEmpty().contains("000015"))
+            assertArrayEquals(original, Files.readAllBytes(path))
+            assertEquals(1200L, StockStore(path).current()!!.detail("000015")!!.quote.priceKrw)
+        }
+        update(ended)
+        assertNull(StockStore(path).current()!!.detail("000015"))
+    }
+
     @Test fun incompleteHistoryCannotEraseAPreviouslyPublishedClose() {
         val path = dir.root.toPath().resolve("published.json")
         val delegate = fetch(issue)

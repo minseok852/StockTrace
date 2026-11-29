@@ -38,7 +38,7 @@ private fun JsonObject.issuerFor(quote: JsonObject, date: LocalDate, basicIssuer
 }
 
 internal fun resolveStockMaster(date: LocalDate, basic: List<JsonObject>, daily: List<JsonObject>,
-    loadIssuance: () -> List<JsonObject>): StockMaster {
+    issuanceByIsin: () -> Map<String?, List<JsonObject>>): StockMaster {
     val stocks = basic.map {
         Listing(shortCode(it.required("srtnCd")), it.required("itmsNm"), it.required("corpNm"), it.required("isinCd"))
     }.associateBy { it.stockCode }.toMutableMap()
@@ -58,7 +58,6 @@ internal fun resolveStockMaster(date: LocalDate, basic: List<JsonObject>, daily:
         }
         stock == null
     }
-    val issues = if (candidates.isEmpty()) emptyMap() else loadIssuance().groupBy { it.field("isinCd") }
     val basicIssuers = basic.groupBy { it.field("crno").orEmpty() }
     val noticeCodes = mutableListOf<String>()
     val unresolved = mutableListOf<String>()
@@ -66,7 +65,7 @@ internal fun resolveStockMaster(date: LocalDate, basic: List<JsonObject>, daily:
         val code = quote.required("srtnCd")
         val isin = quote.required("isinCd")
         val name = quote.required("itmsNm")
-        val matches = issues[isin].orEmpty()
+        val matches = issuanceByIsin()[isin].orEmpty()
         val issuer = matches.singleOrNull()?.issuerFor(quote, date, basicIssuers)
         if (issuer != null) {
             stocks[code] = Listing(code, name, issuer, isin)
@@ -84,4 +83,22 @@ internal fun resolveStockMaster(date: LocalDate, basic: List<JsonObject>, daily:
     }
     check(unresolved.isEmpty()) { "$date 종목 미확인 ${unresolved.size}건: ${unresolved.joinToString()}. 새 목록을 게시하지 않았습니다." }
     return StockMaster(stocks.values.toList(), StockMasterCoverage(basicCount, candidates.size - noticeCodes.size, noticeCodes))
+}
+
+internal fun verifyRemovedListings(previous: StockSnapshot, date: LocalDate, identity: Map<String, String>,
+    issuanceByIsin: () -> Map<String?, List<JsonObject>>) {
+    val previousDate = LocalDate.parse(previous.catalogDate)
+    val missing = previous.listings.filter { identity[it.stockCode] != it.isin }
+    val unresolved = missing.filterNot { stock ->
+        if (date <= previousDate) return@filterNot false
+        val issue = issuanceByIsin()[stock.isin]?.singleOrNull() ?: return@filterNot false
+        if (issue.field("basDt") != date.format(BASIC_ISO_DATE) || issue.field("itmsShrtnCd") != stock.stockCode)
+            return@filterNot false
+        val start = issue.field("lstgDt")?.let { LocalDate.parse(it, BASIC_ISO_DATE) } ?: return@filterNot false
+        val end = issue.field("lstgAbolDt")?.let { LocalDate.parse(it, BASIC_ISO_DATE) } ?: return@filterNot false
+        start <= previousDate && end > previousDate && end <= date
+    }
+    check(unresolved.isEmpty()) {
+        "$date 기존 종목 상장 종료 미확인: ${unresolved.joinToString { "${it.stockCode}/${it.isin}" }}. 게시를 보류합니다."
+    }
 }

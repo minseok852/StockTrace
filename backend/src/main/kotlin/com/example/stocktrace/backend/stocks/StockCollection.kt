@@ -78,19 +78,18 @@ internal fun collectStocks(path: Path, today: LocalDate, fetch: StockFetch) {
             val asOf = mapOf("basDt" to date.format(BASIC_ISO_DATE))
             val daily = pages(pricesApi, asOf, fetch)
             check(daily.isNotEmpty()) { "기준일 시세 목록 미수신: 게시를 보류합니다." }
-            val master = resolveStockMaster(date, basic, daily) {
+            val issuance by lazy {
                 pages("GetStocIssuInfoService_V3/getItemBasiInfo_V3", asOf, fetch)
+                    .groupBy { it.field("isinCd") }
             }
+            val master = resolveStockMaster(date, basic, daily) { issuance }
             val listings = master.listings
             val old = if (Files.exists(target)) readStockSnapshot(target) else null
             check(old == null || old.catalogDate <= date.toString())
             // Backfill interrupted collection intervals before comparing consecutive market days.
             val from = minOf(windowStart, old?.catalogDate?.let(LocalDate::parse) ?: windowStart)
             val identity = listings.associate { it.stockCode to it.isin }
-            if (old?.catalogDate == date.toString()) {
-                val missing = old.listings.filter { identity[it.stockCode] != it.isin }
-                check(missing.isEmpty()) { "동일 기준일에 기존 확인 종목 누락: ${missing.joinToString { it.stockCode }}. 게시를 보류합니다." }
-            }
+            if (old != null) verifyRemovedListings(old, date, identity) { issuance }
             val unchanged = old?.listings.orEmpty().filter { it.isin == identity[it.stockCode] }.map { it.stockCode }.toSet()
             val previousCloses = old?.closes.orEmpty().filter { it.stockCode in unchanged }
             val closes = previousCloses.filter { it.date < from.toString() }.toMutableList()
