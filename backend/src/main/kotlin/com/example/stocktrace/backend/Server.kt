@@ -3,6 +3,7 @@ package com.example.stocktrace.backend
 import com.example.stocktrace.backend.assembly.ASSEMBLY
 import com.example.stocktrace.backend.assembly.assemblyApi
 import com.example.stocktrace.backend.disclosures.*
+import com.example.stocktrace.backend.insiders.InsiderTrades
 import com.example.stocktrace.backend.rankings.*
 import com.example.stocktrace.backend.stocks.StockStore
 import com.example.stocktrace.backend.stocks.StockDataUnavailable
@@ -28,31 +29,41 @@ fun main(args: Array<String>) {
     if (args.contentEquals(arrayOf("collect"))) return collectDisclosures(archiveDirectory)
     if (args.contentEquals(arrayOf("collect-windows"))) return collectDisclosures(archiveDirectory, windowsHttp = true)
     require(args.isEmpty()) { "지원하는 명령은 collect, collect-windows입니다." }
-    val repository = DartArchiveRepository(archiveDirectory)
-    val index = DisclosureList()
-    readSnapshot(archiveDirectory)?.let(index::publish)
     val port = System.getenv("PORT")?.toInt() ?: 8080
-    val server = HttpServer.create(InetSocketAddress("127.0.0.1", port), 0)
-    server.executor = Executors.newVirtualThreadPerTaskExecutor()
-    server.createContext("/") { exchange -> exchange.use { serve(it, repository, index) } }
+    val server = createServer(archiveDirectory, port)
     server.start()
     println("StockTrace API http://127.0.0.1:" + server.address.port)
 }
 
+private val sharedStocks by lazy { StockStore() }
+
+internal fun createServer(archiveDirectory: Path, port: Int, stockStore: StockStore = sharedStocks): HttpServer {
+    val repository = DartArchiveRepository(archiveDirectory)
+    val index = DisclosureList()
+    val snapshot = readSnapshot(archiveDirectory)
+    snapshot?.let(index::publish)
+    val trades = InsiderTrades(snapshot, repository, stockStore)
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", port), 0)
+    server.executor = Executors.newVirtualThreadPerTaskExecutor()
+    server.createContext("/") { exchange -> exchange.use { serve(it, repository, index, trades) } }
+    return server
+}
+
 private val stockRankings by lazy {
-    val store = StockStore()
     StockRankings({
-        try { store.current() } catch (_: StockDataUnavailable) { throw RankingUnavailable() }
+        try { sharedStocks.current() } catch (_: StockDataUnavailable) { throw RankingUnavailable() }
     }, FirestoreFavoriteCounts()::read)
 }
 
-internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, index: DisclosureList, indicators: () -> MarketIndicators = { market }) {
+internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, index: DisclosureList,
+                   trades: InsiderTrades? = null, indicators: () -> MarketIndicators = { market }) {
     val path = exchange.requestURI.path
     if (path.startsWith(ASSEMBLY)) return assemblyApi.serve(exchange)
     if (path == "/api/v1/stocks/rankings") return serveStockRankings(exchange, stockRankings)
     val marketRoute = path == "/api/v1/market/indicators"
     val listing = path == DISCLOSURES.removeSuffix("/")
-    if (!marketRoute && !listing && (!path.startsWith(DISCLOSURES) || '/' in path.removePrefix(DISCLOSURES))) {
+    val insider = path == "/api/v1/insider-trades" || path == "/api/v1/insider-trades/rankings"
+    if (!marketRoute && !listing && !insider && (!path.startsWith(DISCLOSURES) || '/' in path.removePrefix(DISCLOSURES))) {
         return exchange.error(404, "NOT_FOUND", "요청 경로를 찾을 수 없습니다.")
     }
     if (exchange.requestMethod != "GET") {
@@ -69,7 +80,7 @@ internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, in
         }
         return exchange.respond(200, mapOf("items" to items))
     }
-    if (listing) {
+    if (listing || insider) {
         val page = try {
             val params = mutableMapOf<String,String>()
             exchange.requestURI.rawQuery?.takeIf { it.isNotEmpty() }?.split('&')?.forEach { pair ->
@@ -77,7 +88,9 @@ internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, in
                 val value = URLDecoder.decode(pair.substringAfter('=', ""), Charsets.UTF_8)
                 require(params.put(name, value) == null)
             }
-            index.page(params, LocalDate.now(seoul))
+            val today = LocalDate.now(seoul)
+            if (insider) trades?.page(path.endsWith("/rankings"), params, today) ?: throw CoverageUnavailable()
+            else index.page(params, today)
         } catch (_: IllegalArgumentException) {
             return exchange.error(400, "INVALID_ARGUMENT", "조회 조건을 확인해 주세요.")
         } catch (_: CursorExpired) {
