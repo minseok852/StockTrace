@@ -11,7 +11,8 @@ import java.time.LocalDate
 
 internal class StockDataUnavailable(cause: Throwable? = null) : RuntimeException(cause)
 
-data class StockSnapshot(val version: String, val catalogDate: String, val listings: List<Listing>, val closes: List<DailyClose>)
+data class StockSnapshot(val version: String, val catalogDate: String, val listings: List<Listing>, val closes: List<DailyClose>,
+    val coverage: StockMasterCoverage? = null)
 // Gson otherwise substitutes 0 for a missing primitive Long in a stored row.
 private val readClose = JsonDeserializer<DailyClose> { value, _, _ ->
     val row = value.asJsonObject

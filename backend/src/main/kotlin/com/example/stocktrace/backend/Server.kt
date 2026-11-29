@@ -6,6 +6,7 @@ import com.example.stocktrace.backend.disclosures.*
 import com.example.stocktrace.backend.insiders.InsiderTrades
 import com.example.stocktrace.backend.rankings.*
 import com.example.stocktrace.backend.stocks.StockStore
+import com.example.stocktrace.backend.stocks.serveStocks
 import com.example.stocktrace.backend.stocks.StockDataUnavailable
 import com.example.stocktrace.backend.market.MarketIndicators
 import com.example.stocktrace.backend.market.MarketSources
@@ -25,10 +26,13 @@ private val json = GsonBuilder().serializeNulls().create()
 private val market by lazy { MarketIndicators(MarketSources()::read) }
 
 fun main(args: Array<String>) {
+    if (args.contentEquals(arrayOf("collect-stocks"))) return com.example.stocktrace.backend.stocks.collectConfiguredStocks()
+    if (args.size == 2 && args[0] == "collect-stocks")
+        return com.example.stocktrace.backend.stocks.collectConfiguredStocks(LocalDate.parse(args[1]))
     val archiveDirectory = Path.of(System.getenv("DART_ARCHIVE_DIR") ?: "../build/dart-check")
     if (args.contentEquals(arrayOf("collect"))) return collectDisclosures(archiveDirectory)
     if (args.contentEquals(arrayOf("collect-windows"))) return collectDisclosures(archiveDirectory, windowsHttp = true)
-    require(args.isEmpty()) { "지원하는 명령은 collect, collect-windows입니다." }
+    require(args.isEmpty()) { "지원하는 명령은 collect, collect-windows, collect-stocks입니다." }
     val port = System.getenv("PORT")?.toInt() ?: 8080
     val server = createServer(archiveDirectory, port)
     server.start()
@@ -43,23 +47,26 @@ internal fun createServer(archiveDirectory: Path, port: Int, stockStore: StockSt
     val snapshot = readSnapshot(archiveDirectory)
     snapshot?.let(index::publish)
     val trades = InsiderTrades(snapshot, repository, stockStore)
+    val rankings = rankingsFor(stockStore)
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", port), 0)
     server.executor = Executors.newVirtualThreadPerTaskExecutor()
-    server.createContext("/") { exchange -> exchange.use { serve(it, repository, index, trades) } }
+    server.createContext("/") { exchange -> exchange.use { serve(it, repository, index, stockStore, trades, rankings) } }
     return server
 }
 
-private val stockRankings by lazy {
-    StockRankings({
-        try { sharedStocks.current() } catch (_: StockDataUnavailable) { throw RankingUnavailable() }
-    }, FirestoreFavoriteCounts()::read)
-}
+private fun rankingsFor(store: StockStore) = StockRankings({
+    try { store.current() } catch (_: StockDataUnavailable) { throw RankingUnavailable() }
+}, FirestoreFavoriteCounts()::read)
+
+private val sharedRankings by lazy { rankingsFor(sharedStocks) }
 
 internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, index: DisclosureList,
-                   trades: InsiderTrades? = null, indicators: () -> MarketIndicators = { market }) {
+                   stockStore: StockStore = sharedStocks, trades: InsiderTrades? = null,
+                   stockRankings: StockRankings = sharedRankings, indicators: () -> MarketIndicators = { market }) {
     val path = exchange.requestURI.path
     if (path.startsWith(ASSEMBLY)) return assemblyApi.serve(exchange)
     if (path == "/api/v1/stocks/rankings") return serveStockRankings(exchange, stockRankings)
+    if (serveStocks(exchange, stockStore)) return
     val marketRoute = path == "/api/v1/market/indicators"
     val listing = path == DISCLOSURES.removeSuffix("/")
     val insider = path == "/api/v1/insider-trades" || path == "/api/v1/insider-trades/rankings"
