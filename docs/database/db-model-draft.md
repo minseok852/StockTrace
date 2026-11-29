@@ -43,7 +43,7 @@ API 명세에서 정한 계정·관심 종목 동기화에 더해, 이 초안은
 | 지수·환율 | 서버는 세 지표를 개별 갱신하고 날짜별 관측값과 최신 요약을 함께 반영한다. 갱신 실패 시 기존 값이 있으면 기준일을 유지하고 `DELAYED`, 성공 이력이 없으면 `UNAVAILABLE`이다. |
 | 오프라인·오류 | Room의 `response_cache(cacheKey PK, payloadJson, cachedAt)`를 제안한다. 캐시 키에 자원·식별자·정렬·기간·방향·페이지 조건을 포함한다. 홈 영역별 마지막 성공값을 복원하고 실패 응답은 덮어쓰지 않는다. 관심 표시는 현재 UID에 묶고 로그아웃 시 구독과 표시를 해제한다. |
 
-종목 API의 로컬 시연 저장소는 프로젝트 루트의 `build/stocks/catalog.json`이다. `STOCK_SNAPSHOT_PATH`로 경로를 지정할 수 있다. `version, catalogDate, listings, closes`를 한 파일에 보관한다. `listings`는 종목코드·종목명·법인명·ISIN, `closes`는 종목코드·거래일·종가·공급처 등락액·등락률·거래량·수집 시각을 담는다. 새 게시본의 `coverage`에는 `basicCount`(기본 목록 종목 수), `issuanceCount`(발행정보로 보완한 종목 수), `noticeCodes`(거래소 공시로 보완한 종목코드 배열)를 기록한다. 이전 게시본은 이 필드 없이도 읽을 수 있다. 수집 완료 시 목록·시세·집계 근거를 한 번에 원자 교체한다. Firestore 에뮬레이터에서 관심 목록을 검증할 때는 계정 담당이 같은 완료 목록으로 `stocks/{stockCode}`를 준비한다. 운영 Firestore 게시와 IAM은 별도 합의 사항이다.
+종목 API의 로컬 시연 저장소는 프로젝트 루트의 `build/stocks/catalog.json`이다. `STOCK_SNAPSHOT_PATH`로 경로를 지정할 수 있다. `version, catalogDate, listings, closes`를 한 파일에 보관한다. `listings`는 종목코드·종목명·법인명·ISIN·금융위 법인등록번호(선택적 `registrationNumber`), `closes`는 종목코드·거래일·종가·공급처 등락액·등락률·거래량·수집 시각을 담는다. 새 게시본의 `coverage`에는 `basicCount`(기본 목록 종목 수), `issuanceCount`(발행정보로 보완한 종목 수), `noticeCodes`(거래소 공시로 보완한 종목코드 배열)를 기록한다. 이전 게시본은 이 필드 없이도 읽을 수 있다. 수집 완료 시 목록·시세·집계 근거를 한 번에 원자 교체한다. Firestore 에뮬레이터에서 관심 목록을 검증할 때는 계정 담당이 같은 완료 목록으로 `stocks/{stockCode}`를 준비한다. 운영 Firestore 게시와 IAM은 별도 합의 사항이다.
 
 홈 시장 지표의 Android 캐시는 위 Room 테이블을 사용한다. 키는 `/api/v1/market/indicators`, 저장 시각은 epoch milliseconds다. 세 지표 중 하나 이상 값이 있는 정상 응답을 저장한다. 통신 실패 시 해당 응답과 저장 시각을 복원한다. 로컬 서버의 시장 지표는 프로세스 메모리에 보관하며 Firestore 관측 이력 적재는 후속 범위다.
 

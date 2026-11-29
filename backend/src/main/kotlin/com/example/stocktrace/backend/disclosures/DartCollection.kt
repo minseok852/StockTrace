@@ -1,5 +1,6 @@
 package com.example.stocktrace.backend.disclosures
 
+import com.example.stocktrace.backend.stocks.Listing
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonParser
@@ -201,7 +202,7 @@ private fun collectWithWindowsHttp(directory: Path, today: LocalDate, key: Strin
         try {
             worker.outputWriter(Charsets.US_ASCII).use { requests ->
                 worker.inputReader(Charsets.US_ASCII).use { replies ->
-                    collectDisclosures(directory, today) { endpoint, query ->
+                    collectDisclosures(directory, today, listedIssuerEvidence()) { endpoint, query ->
                         requests.write("$endpoint?$query")
                         requests.newLine()
                         requests.flush()
@@ -227,7 +228,7 @@ internal fun collectDisclosures(directory: Path, windowsHttp: Boolean = false) {
     require(key.matches(Regex("[A-Za-z0-9]{40}"))) { "OPENDART_API_KEY 형식을 확인해 주세요." }
     val today = LocalDate.now(seoul)
     if (windowsHttp) collectWithWindowsHttp(directory, today, key)
-    else collectDisclosures(directory, today, DartHttp(key)::request)
+    else collectDisclosures(directory, today, listedIssuerEvidence(), DartHttp(key)::request)
 }
 
 private fun Filing.toItem(detail: DisclosureDetail?): DisclosureItem {
@@ -246,7 +247,10 @@ private fun writeSnapshot(directory: Path, snapshot: DisclosureSnapshot) {
     } finally { Files.deleteIfExists(temp) }
 }
 
-internal fun collectDisclosures(directory: Path, today: LocalDate, request: (String,String) -> ByteArray) {
+internal fun collectDisclosures(directory: Path, today: LocalDate, request: (String,String) -> ByteArray) =
+    collectDisclosures(directory, today, emptyList(), request)
+
+internal fun collectDisclosures(directory: Path, today: LocalDate, listings: List<Listing>, request: (String,String) -> ByteArray) {
     val dart = OpenDart(request)
     Files.createDirectories(directory)
     FileChannel.open(directory.resolve("collect.lock"), CREATE, WRITE).use { channel ->
@@ -262,7 +266,8 @@ internal fun collectDisclosures(directory: Path, today: LocalDate, request: (Str
             }
             val start = LocalDate.parse(Files.readString(startFile).trim())
             check(!start.isAfter(today))
-            val issuers = dart.issuers(directory, today).toMutableMap()
+            val directIssuers = dart.issuers(directory, today)
+            val issuers = directIssuers.toMutableMap()
             val uniqueCodes = issuers.entries.groupBy({ it.value }, { it.key })
                 .mapValues { (_, codes) -> codes.singleOrNull() }
             val archive = DartArchiveRepository(directory)
@@ -298,8 +303,12 @@ internal fun collectDisclosures(directory: Path, today: LocalDate, request: (Str
                 }
                 return filing.toItem(detail)
             }
+            val publishedIssuers = resolveDisclosureIssuers(directIssuers, listings).toMutableMap()
+            for ((code, issuer) in issuers) {
+                check(publishedIssuers.getOrPut(code) { issuer } == issuer) { "공시·종목 발행사 불일치: $code" }
+            }
             val items = effective.mapValues { (_, filing) -> readItem(filing) }.toMutableMap()
-            fun publish() = writeSnapshot(directory, DisclosureSnapshot(start.toString(), today.toString(), items.values.toList(), issuers))
+            fun publish() = writeSnapshot(directory, DisclosureSnapshot(start.toString(), today.toString(), items.values.toList(), publishedIssuers))
             publish()
             println("목록 저장 완료 $start ~ $today · 유효 공시 ${items.size}건")
 

@@ -40,3 +40,7 @@
 같은 날 10:46~10:47 KST에 명세의 두 계정 검증도 수행했다. A만 삼성전자를 등록한 상태에서 Pixel 앱의 B가 같은 종목을 등록하고 해제했다. 같은 JVM 서버에 매번 커서 없이 요청한 관심 순위 첫 페이지에서 삼성전자는 계속 1위였고 `favoriteCount`는 1 → 2 → 1이었다. 세 단계 모두 순위 API와 Firestore 직접 조회가 HTTP 200을 반환했고 첫 페이지 전체가 독립 집계와 일치했다. 등록 시 서로 다른 두 계정의 문서를 확인했고, B 해제 후에는 원래 A의 문서만 남았다.
 
 변경분 수집으로 전환한 서버에서도 같은 Pixel 등록·해제 과정을 다시 실행했다. 서버는 Firestore Listen의 `read_time`에서 조회를 재개했고, 각 단계의 새 첫 페이지가 독립적인 `runQuery` 집계(1 → 2 → 1)와 일치했다. 로컬 gRPC 대역에서 최초 문서 100개를 읽은 뒤 하트 변경이 없는 10초 구간에 첫 페이지 5,000건을 보냈다. 전송 500 TPS, 구간 내 성공 496.9 TPS, 응답시간 p50 79.72 ms·p95 130.16 ms, 전체 성공 5,000건·실패 0건이었다. 변경분 확인은 205회였고 추가 전체 조회와 변경 문서 전송은 각각 0건이었다. 대역은 응답마다 45 ms를 지연시켰다. [Firestore Listen과 재개 시각](https://github.com/googleapis/googleapis/blob/master/google/firestore/v1/firestore.proto)
+
+### 종류주식의 공시 발행사 검증
+
+2026-11-26 금융위 KRX상장종목정보의 삼성전자(005930, KR7005930003)와 주식발행정보의 삼성전자우(005935, KR7005931001)는 법인등록번호 `1301110006246`이 같다. 2026-11-29 DART 기업개황 응답에서도 같은 `jurir_no`, `stock_code=005930`, `corp_code=00126380`을 확인했다. 수집기는 금융위에서 검증된 종목 중 법인등록번호가 같고 DART 고유번호 파일의 직접 연결이 한 법인으로 일치할 때만 연결을 확장한다. 기업개황 대조 표본은 삼성전자 한 곳이다. [KRX상장종목정보](https://www.data.go.kr/data/15094775/openapi.do) · [주식발행정보](https://www.data.go.kr/data/15043423/openapi.do) · [DART 고유번호](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019018) · [기업개황](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019002)
