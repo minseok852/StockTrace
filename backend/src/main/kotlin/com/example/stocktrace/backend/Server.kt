@@ -60,7 +60,7 @@ private val viewerStore by lazy {
 
 private fun rankingsFor(store: StockStore) = StockRankings({
     try { store.current() } catch (_: StockDataUnavailable) { throw RankingUnavailable() }
-}, FirestoreFavoriteCounts()::read, viewerCounts = viewerStore::counts)
+}, FirestoreFavoriteCounts()::read, viewerCounts = viewerStore::current)
 
 private val sharedRankings by lazy { rankingsFor(sharedStocks) }
 

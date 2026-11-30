@@ -150,3 +150,14 @@ try {
 JDK 21로 프로젝트 루트에서 `./gradlew -p backend installDist`를 실행한다. Windows 설치본은 `backend/build/install/stocktrace-backend/bin/stocktrace-backend.bat`이다. 서버의 `GOOGLE_CLOUD_PROJECT`를 앱의 Firebase 프로젝트 ID로 지정하고 Application Default Credentials를 설정한다. 서비스 계정 파일을 사용할 때는 저장소 밖에 두고 `GOOGLE_APPLICATION_CREDENTIALS`에 경로를 설정한다. `STOCK_VIEWS_PATH`에는 재시작 후에도 유지되는 쓰기 가능한 SQLite 파일의 절대 경로를 지정한다. 서버 인스턴스 하나가 해당 파일을 관리한다. 관심 종목은 Firestore에서 읽고 상세 진입 기록은 이 로컬 SQLite 파일에 저장한다.
 
 로컬 Auth 에뮬레이터 검증은 운영과 별도의 서버 프로세스에서 진행한다. `GOOGLE_CLOUD_PROJECT`는 같은 `demo-` 프로젝트 ID, `FIREBASE_AUTH_EMULATOR_HOST`는 `127.0.0.1:19099`, `STOCK_VIEWS_PATH`는 전용 테스트 DB로 설정한다. 앱도 같은 프로젝트와 Auth 에뮬레이터를 사용한다. 운영 환경에서는 에뮬레이터 변수를 해제한다. 로그인 계정으로 상세 진입 후 `curl.exe -i "http://127.0.0.1:8080/api/v1/stocks/rankings?sort=MOST_VIEWED"`로 공개 순위를 확인한다.
+
+### 조회순 설치본 검증 (2026-11-30)
+
+Windows JDK 21 설치본을 loopback에서 실행하고, 전용 Auth 에뮬레이터의 이메일 계정 2개와 익명 계정 1개로 확인했다. 같은 종목에 A·A·B가 진입한 요청은 모두 204였고 공개 순위는 2명이었다. 익명·토큰 누락·무효 토큰은 401, 코드 형식 오류·본문·쿼리·페이지 크기 오류는 400, 미등록 종목은 404, GET으로 조회 기록을 요청하면 405였다. 다음 페이지를 열기 전에 인원이 바뀌어도 기존 커서의 인원과 기준 시각은 유지됐다. 서버 프로세스를 다시 띄워 두 종목이 각각 2명으로 유지됨을 확인했다.
+
+2종목 표본의 공개 조회순 첫 페이지를 같은 PC에서 조건별로 10초간 호출했다. 인증 POST나 실제 앱 전체의 혼합 부하는 포함하지 않았다. 매번 같은 카탈로그와 조회 집계 스냅숏을 재사용한다. 조회 기록이나 만료 경계가 바뀌면 다음 첫 페이지에서 SQLite를 다시 읽고, 후속 페이지는 저장된 순위를 읽는다.
+
+| 목표 TPS | 요청 수 | 송신 TPS | 성공 응답 TPS | p95 응답시간 | 실패 |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 1,000 | 100.01 | 100.06 | 19.5 ms | 0 |
+| 500 | 5,000 | 499.90 | 499.11 | 291.2 ms | 0 |

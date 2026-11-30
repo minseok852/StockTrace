@@ -6,6 +6,8 @@ import java.sql.DriverManager
 import java.time.Duration
 import java.time.Instant
 
+internal data class ViewerSnapshot(val asOf: Instant, val counts: Map<String, Long>)
+
 internal class ViewerCounts(private val path: Path) {
     private val window = Duration.ofDays(7)
     private val database by lazy {
@@ -34,6 +36,11 @@ internal class ViewerCounts(private val path: Path) {
                 snapshot = null
             }
         }
+    }
+
+    @Synchronized fun current(): ViewerSnapshot {
+        val now = Instant.ofEpochMilli(System.currentTimeMillis())
+        return ViewerSnapshot(now, counts(now))
     }
 
     @Synchronized fun counts(asOf: Instant): Map<String, Long> {

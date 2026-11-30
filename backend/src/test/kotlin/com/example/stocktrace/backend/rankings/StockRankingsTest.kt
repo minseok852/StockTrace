@@ -23,7 +23,7 @@ class StockRankingsTest {
     private fun codes(page: RankingPage) = page.items.map { it.stock.stockCode }
 
     @Test fun viewerCountsUseTheirOwnSourceAndPreservePagesAcrossWrites() {
-        val service = StockRankings({ universe }, { error("unexpected favorite read") }, viewerCounts = { counts })
+        val service = StockRankings({ universe }, { error("unexpected favorite read") }, viewerCounts = { ViewerSnapshot(java.time.Instant.now(), counts) })
         val query = mapOf("sort" to "MOST_VIEWED", "limit" to "1")
         val first = service.page(query)
         assertEquals(listOf("000001"), codes(first))

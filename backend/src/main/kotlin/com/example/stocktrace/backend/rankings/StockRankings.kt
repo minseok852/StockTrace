@@ -30,7 +30,7 @@ internal class StockRankings(
     private val current: () -> StockCatalog?,
     private val favoriteCounts: () -> Map<String, Long>,
     private val retainedViews: Int = 32,
-    private val viewerCounts: (Instant) -> Map<String, Long> = { throw RankingUnavailable() }
+    private val viewerCounts: () -> ViewerSnapshot = { throw RankingUnavailable() }
 ) {
     private val views = ArrayDeque<View>()
     private val cursors = mutableMapOf<String, Continuation>()
@@ -75,15 +75,13 @@ internal class StockRankings(
         }
         val universe = current() ?: throw RankingUnavailable()
         if (sort !in setOf(Sort.MOST_FAVORITED, Sort.MOST_VIEWED) && universe.latestTradingDate == null) throw RankingUnavailable()
-        val now = Instant.ofEpochMilli(System.currentTimeMillis())
-        val counts = when (sort) {
-            Sort.MOST_VIEWED -> try { viewerCounts(now) } catch (_: Exception) { throw RankingUnavailable() }
-            Sort.MOST_FAVORITED -> freshCounts()
-            else -> emptyMap()
-        }
+        val viewers = if (sort == Sort.MOST_VIEWED) {
+            try { viewerCounts() } catch (_: Exception) { throw RankingUnavailable() }
+        } else null
+        val counts = viewers?.counts ?: if (sort == Sort.MOST_FAVORITED) freshCounts() else emptyMap()
         return synchronized(this) {
             val view = views.lastOrNull { it.universe === universe && it.sort == sort }?.takeIf { it.counts == counts }
-                ?: View(universe, sort, counts, rank(universe, sort, counts), now.toString()).also { added ->
+                ?: View(universe, sort, counts, rank(universe, sort, counts), (viewers?.asOf ?: Instant.now()).toString()).also { added ->
                     views.addLast(added)
                     if (views.size > retainedViews) views.removeFirst().cursors.values.forEach(cursors::remove)
                 }
