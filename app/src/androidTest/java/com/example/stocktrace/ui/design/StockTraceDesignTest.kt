@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -37,11 +38,11 @@ class StockTraceDesignTest {
             val image = chip.captureToImage().toPixelMap()
             return image[image.width / 8, image.height / 2].toArgb()
         }
-        chip.assertHeightIsAtLeast(48.dp).assertIsNotSelected()
+        chip.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).assertIsNotSelected()
         assertEquals(0xFFF4F6F8.toInt(), fillColor())
         chip.performClick()
         chip.assertIsSelected()
-        compose.waitForIdle()
-        assertEquals(0xFFE6F5F1.toInt(), fillColor())
+        // Read the resting fill after the Material press ripple has finished.
+        compose.waitUntil(timeoutMillis = 5_000) { fillColor() == 0xFFE6F5F1.toInt() }
     }
 }
