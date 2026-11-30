@@ -2,7 +2,7 @@
 
 ## 통합 APK 재검
 
-디자인 기반은 PR #14의 `cd98157`, 앱 소스는 `29f117a`다. 기본 서버 주소와 로컬 Firebase 설정을 사용한 debug APK의 SHA-256은 `31259A5594CF5FF03C6DC31BD80F472FF649899359DCAAE4F310CB496E8FDA77`이다. 기기 자동화는 같은 코드에서 서버 주소를 `http://127.0.0.1:18765/api/v1`로 바꾸고 운영 Firebase 설정을 제외한 APK `FFAAD7AAA6FC26A8F414684B7D0E04319E96BBEC63B3C961758212AA8866C06A`를 사용했다.
+디자인 기반은 PR #14의 `f321cd8`, 홈 제품 소스는 `29f117a`다. 마지막 디자인 갱신은 계측 코드만 바꿨다. 기본 서버 주소와 로컬 Firebase 설정을 사용한 debug APK의 SHA-256은 `31259A5594CF5FF03C6DC31BD80F472FF649899359DCAAE4F310CB496E8FDA77`이다. 기기 자동화는 같은 코드에서 서버 주소를 `http://127.0.0.1:18765/api/v1`로 바꾸고 운영 Firebase 설정을 제외한 APK `FFAAD7AAA6FC26A8F414684B7D0E04319E96BBEC63B3C961758212AA8866C06A`를 사용했다. 최종 기반에서 재빌드한 QA APK는 `BC71734FB0D49D6A3A8865756F8858C9660255E5F560256E1D9951E9D29F82E6`다. ZIP 내부의 모든 파일 이름과 압축 해제한 바이트가 기기 전체 시나리오를 실행한 APK와 일치했다. 이 재빌드 APK도 API 37에 설치해 런처·정렬·뒤로 복귀, 디자인 필터, 하트 색 계측 4건이 모두 통과했다.
 
 - `:app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest` 성공. JVM 16건 모두 통과했다. API 37 Medium_Phone 읽기 전용 인스턴스에서 일반 계측 12건과 두 계정 조회 시나리오 1건이 통과했다. 일반 계측은 서버 확인 전후 하트 상태와 선택된 하트의 중심 색 #E34864도 검사한다.
 - `HomeViewCountQaTest`에서 임시 Firebase 사용자 A·B가 런처를 통해 상세에 진입했다. 첫 138360 상세 조회는 HTTP 503, 다시 시도는 200이었다. 성공한 로그인 진입 4번에 POST 204가 각각 한 번씩 발생했고 실패·하트·비로그인 진입에서는 0번이었다. 마지막 공개 조회순은 138360 2명, 005930 1명이었다. [재시도·기업 상세·조회순 기기 캡처](home-views-current.jpg)
