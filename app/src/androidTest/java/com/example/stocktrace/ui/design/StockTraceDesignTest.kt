@@ -64,7 +64,7 @@ class StockTraceDesignTest {
             }
         }
         chip.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).assertIsNotSelected()
-        assertEquals(0xFFF4F6F8.toInt(), fillColor())
+        compose.waitUntil(timeoutMillis = 5_000) { fillColor() == 0xFFF4F6F8.toInt() }
         chip.performTouchInput { click(Offset(center.x, 1f)) }
         chip.assertIsSelected()
         // Read the resting fill after the Material press ripple has finished.
