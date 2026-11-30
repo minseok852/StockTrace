@@ -15,8 +15,28 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Instant
+import java.time.LocalDate
 
 class MarketHttpTest {
+    @Test fun acceptsEitherPortalKeyFormatWithoutConvertingPlusToSpace() {
+        val provider = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        provider.createContext("/") { exchange ->
+            exchange.use {
+                val status = if ("serviceKey=A%2BB%2FC%3D" in it.requestURI.rawQuery.split("&")) 200 else 403
+                val body = """{"response":{"header":{"resultCode":"00"},"body":{"items":{"item":[{"idxNm":"코스피","basDt":"20261130","clpr":"2500"}]}}}}""".toByteArray()
+                it.sendResponseHeaders(status, body.size.toLong())
+                it.responseBody.write(body)
+            }
+        }
+        provider.start()
+        try {
+            for (key in listOf("A+B/C=", "A%2BB%2FC%3D")) {
+                val source = MarketSources(indexKey = key, indexUrl = "http://127.0.0.1:${provider.address.port}/")
+                assertEquals("2500".toBigDecimal(), source.read(Symbol.KOSPI, LocalDate.parse("2026-11-30"))?.value)
+            }
+        } finally { provider.stop(0) }
+    }
+
     @get:Rule val folder = TemporaryFolder()
 
     private fun request(market: MarketIndicators, method: String = "GET", suffix: String = ""): HttpResponse<String> {
