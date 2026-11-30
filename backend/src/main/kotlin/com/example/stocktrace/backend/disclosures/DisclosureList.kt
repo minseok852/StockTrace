@@ -26,7 +26,7 @@ data class DisclosureSnapshot(val from: String, val to: String, val items: List<
 data class Counts(val total: Int, val increase: Int, val decrease: Int, val unchanged: Int, val unknown: Int)
 data class Period(val from: String, val to: String)
 data class DisclosurePage(val period: Period?, val counts: Counts, val items: List<DisclosureItem>, val nextCursor: String?)
-class CoverageUnavailable : RuntimeException()
+class CoverageUnavailable(val incompleteFilingDate: LocalDate? = null) : RuntimeException()
 class CursorExpired : RuntimeException()
 
 private data class Filter(val days: Int?, val issuer: String?, val direction: String, val limit: Int)

@@ -104,6 +104,27 @@ class InsiderRoutesTest {
         }
     }
 
+    @Test fun latestCompletePeriodSkipsIncompleteFilingDaysAndKeepsStrictDates() {
+        val verified = item("20261120000001","2026-11-20")
+        snapshot(listOf(verified, item("20261124000001","2026-11-24"), item()))
+        archive(verified)
+        checkApi { get ->
+            for (side in listOf("BUY", "SELL")) {
+                val result = get("/rankings?period=LATEST_COMPLETE&side=$side",200)
+                assertEquals("2026-10-25",result["period"].asJsonObject["from"].asString)
+                assertEquals("2026-11-23",result["period"].asJsonObject["to"].asString)
+                assertEquals(1,result["items"].asJsonArray.size())
+            }
+            get("/rankings?to=$date",503)
+            get("/rankings?period=LATEST_COMPLETE&to=$date",400)
+        }
+    }
+
+    @Test fun incompleteArchiveDoesNotInventAThirtyDayWindow() {
+        Files.writeString(dir.resolve("disclosures.json"),Gson().toJson(DisclosureSnapshot(date,date,emptyList())))
+        checkApi { get -> get("/rankings?period=LATEST_COMPLETE",503) }
+    }
+
     @Test fun countsPeopleAcrossFilingsAndRanksTiesByCodeWithinInclusivePeriod() {
         val reports = listOf(item(), item("20261027000001","2026-10-27"),
             item("20261026000001","2026-10-26"), item("20261125000002",date,"000001"),

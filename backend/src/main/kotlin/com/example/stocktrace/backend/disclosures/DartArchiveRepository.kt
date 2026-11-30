@@ -50,7 +50,13 @@ class DartArchiveRepository(private val directory: Path) {
             } catch (failure: SAXParseException) {
                 // A one-to-one byte mapping keeps the XML declaration and original encoding intact.
                 val original = zip.getInputStream(entry).use { it.readBytes().toString(Charsets.ISO_8859_1) }
-                val repaired = xmlTokens.replace(original) { if (it.value == "&") "&amp;" else it.value }
+                val repaired = xmlTokens.replace(original) {
+                    when {
+                        it.value == "&" -> "&amp;"
+                        it.groups[1] != null -> it.groupValues[1] + "&lt;" + it.groupValues[2] + "&gt;"
+                        else -> it.value
+                    }
+                }
                 if (repaired == original) throw failure
                 builder.parse(repaired.byteInputStream(Charsets.ISO_8859_1))
             }
@@ -59,9 +65,10 @@ class DartArchiveRepository(private val directory: Path) {
     }
 }
 
-// Comments, CDATA and processing instructions can contain literal ampersands.
+// Preserve comments, CDATA and processing instructions. Some SPAN notes start with
+// an unescaped <multi-word Korean caption>. Work on the original non-ASCII bytes.
 private val xmlTokens = Regex(
-    """<!\[CDATA\[.*?]]>|<!--.*?-->|<\?.*?\?>|&(?!(?:amp|lt|gt|apos|quot|#\d+|#x[\da-fA-F]+);)""",
+    """<!\[CDATA\[.*?]]>|<!--.*?-->|<\?.*?\?>|(<SPAN(?:\s[^<>]*)?>)<([\x80-\xFF]+(?: [\x80-\xFF]+)+)>|&(?!(?:amp|lt|gt|apos|quot|#\d+|#x[\da-fA-F]+);)""",
     RegexOption.DOT_MATCHES_ALL,
 )
 
