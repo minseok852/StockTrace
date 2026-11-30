@@ -12,6 +12,7 @@
 | `StockTraceType.kt` | Figma에 이름이 붙은 종목명, 목록·상세 현재가, 등락률, 보조 정보, 상태 제목·설명과 공통 제목·조작 라벨을 제공한다. 글자 크기와 행간은 sp, 자간은 0이다. |
 | `StockTraceTheme.kt` | 프로토타입의 밝은 화면을 Material 3의 색, 글자, 모서리 역할에 연결한다. |
 | `StockTraceFilterChip.kt` | 한 항목을 선택하는 필터 탭. 선택 여부를 접근성 트리에 제공하고 보이는 알약 바깥까지 최소 48dp 터치 영역을 확보한다. |
+| `AccountHeart` | 관심 종목 하트는 미등록이면 회색 윤곽선(`#777777`), 등록되면 분홍색 채움(`#E34864`)으로 표시한다. 두 상태 모두 아이콘은 22dp, 터치 영역은 48dp다. [관심 하트 시안](https://www.figma.com/design/vffh5rjHdioDiQrClJd0XX/StockTrace?node-id=103-2696) |
 
 | 글자 역할 | 크기 / 행간(sp) | 굵기 |
 |---|---|---|

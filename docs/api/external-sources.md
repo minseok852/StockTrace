@@ -66,3 +66,15 @@ python tools/collect-disclosure-basis.py basis.tsv 2026-11-18 2026-11-26 KR74718
 흥국에프엔비(189980, KR7189980006)의 2026-11-23·24 상장종목·종가·발행정보를 금융위 API에서 각각 조회해 수집기에 재생했다. 보통주 액면가 100원과 발행주식수 40,137,827주가 이틀 모두 같았다. 설치본에서 11월 23일 공시 단가 1,022원과 24일 종가 1,031원의 차이는 예상대로 9원(0.88%)이었다. 두 종가는 유지하고 발행정보만 24일부터 수집한 경우 동일 행은 `BASIS_UNVERIFIED`였다. 이 재생은 한 주권의 두 날짜 검증이다. [DART 원문](https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261124000185) · [주식발행정보](https://www.data.go.kr/data/15043423/openapi.do)
 
 조회순은 서버가 기록한 상세 진입을 집계한다. Firebase Admin SDK로 ID 토큰의 프로젝트, 서명, 유효기간을 확인하고 로그인 제공자가 anonymous인 계정을 제외한다. [Firebase ID 토큰 검증](https://firebase.google.com/docs/auth/admin/verify-id-tokens)
+
+## Android 회사 로고
+
+홈과 전체 순위, 종목 상세는 토스 정적 PNG를 종목코드로 조회한다. 기존 삼성전자·SK하이닉스·현대차 에셋을 유지했다. 2026-11-30 로컬 서버의 순위에서 아래 8종의 코드와 이미지를 대조하고 HTTP 200과 PNG 디코딩을 확인해 시연 APK에 포함했다.
+
+| 확인 화면 | 번들 원본 |
+|---|---|
+| 임원 매수 | [HD현대중공업 329180](https://static.toss.im/png-icons/securities/icn-sec-fill-329180.png), [SIMPAC 009160](https://static.toss.im/png-icons/securities/icn-sec-fill-009160.png) |
+| 임원 매도 | [지니언스 263860](https://static.toss.im/png-icons/securities/icn-sec-fill-263860.png), [티에프이 425420](https://static.toss.im/png-icons/securities/icn-sec-fill-425420.png) |
+| 거래량 | [아주IB투자 027360](https://static.toss.im/png-icons/securities/icn-sec-fill-027360.png), [깨끗한나라 004540](https://static.toss.im/png-icons/securities/icn-sec-fill-004540.png), [애드바이오텍 179530](https://static.toss.im/png-icons/securities/icn-sec-fill-179530.png), [센서뷰 321370](https://static.toss.im/png-icons/securities/icn-sec-fill-321370.png) |
+
+나머지 종목은 같은 주소 형식에 해당 종목코드만 넣어 비동기로 읽고 Coil의 메모리·디스크 캐시를 재사용한다. 미제공 응답(403·404)은 프로세스에서 최대 512개까지 1시간 기억한다. 삼성전자우(005935)와 999999는 확인 시 HTTP 403을 반환했고, 삼성전자우 상세에서 종목명 앞 두 글자를 확인했다.

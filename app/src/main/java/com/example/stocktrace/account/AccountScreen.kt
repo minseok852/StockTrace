@@ -9,6 +9,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.Alignment
+import com.example.stocktrace.home.ui.Art
+import com.example.stocktrace.home.ui.open
 import androidx.credentials.*
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.stocktrace.R
@@ -27,11 +35,23 @@ internal fun AccountScreen(
     firebase: FirebaseApp? = remember(activity) {
         FirebaseApp.getApps(activity).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
     },
+    initialTab: String = "관심 종목",
+    onStock: ((String) -> Unit)? = null,
     // Home and search can supply their own rows and place the same heart beside each stock.
     stockRows: (@Composable (heart: @Composable (String) -> Unit) -> Unit)? = null
 ) {
     if (firebase == null) {
-        stockRows?.invoke { Text("♡") }
+        if (stockRows != null) {
+            stockRows { code -> AccountHeart(code, false, false) {} }
+            return
+        }
+        if (initialTab == "종목 검색") {
+            val api = remember { AccountStocks(activity.getString(R.string.account_stock_api)) }
+            Column(Modifier.padding(16.dp)) {
+                AccountStockList(api, emptySet(), true, onStock) { code -> AccountHeart(code, false, false) {} }
+            }
+            return
+        }
         Text("Google 로그인을 사용하려면 Firebase 앱 설정을 연결해 주세요.")
         return
     }
@@ -89,22 +109,20 @@ internal fun AccountScreen(
     val heartsEnabled = !signingIn && (user == null || session.ready)
     val heart: @Composable (String) -> Unit = { code ->
         val selected = code in codes
-        TextButton(
-            enabled = heartsEnabled && code !in busy,
-            onClick = {
-                if (auth.currentUser == null) login(code)
-                else session.setFavorite(code, !selected)
-            }
-        ) { Text(if (selected) "♥ 해제" else "♡ 관심 등록") }
+        AccountHeart(code, selected, heartsEnabled && code !in busy) {
+            if (auth.currentUser == null) login(code) else session.setFavorite(code, !selected)
+        }
     }
     if (stockRows != null) {
-        stockRows(heart)
-        (loginError ?: session.error)?.let { Text(it) }
-        if (session.readFailed) TextButton(onClick = session::retryWatch) { Text("관심 목록 다시 시도") }
+        Column {
+            (loginError ?: session.error)?.let { Text(it) }
+            if (session.readFailed) TextButton(onClick = session::retryWatch) { Text("관심 목록 다시 시도") }
+            stockRows(heart)
+        }
         return
     }
     val api = remember { AccountStocks(activity.getString(R.string.account_stock_api)) }
-    var tab by rememberSaveable { mutableStateOf("관심 종목") }
+    var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(user?.displayName ?: "마이", style = MaterialTheme.typography.titleLarge)
         user?.email?.let { Text(it) }
@@ -137,13 +155,25 @@ internal fun AccountScreen(
             }
         }
         key(if (tab == "종목 검색") null else user?.uid, tab) {
-            AccountStockList(api, session.codes, tab == "종목 검색", heart)
+            AccountStockList(api, session.codes, tab == "종목 검색", onStock, heart)
         }
     }
 }
 
 @Composable
+internal fun AccountHeart(code: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(48.dp).toggleable(selected, enabled, role = Role.Checkbox) { onClick() }
+        .semantics {
+            contentDescription = code + if (selected) " 관심 해제" else " 관심 등록"
+            stateDescription = if (selected) "등록됨" else "미등록"
+        }, contentAlignment = Alignment.Center) {
+        Art(if (selected) R.drawable.stock_heart_selected else R.drawable.stock_heart, 22)
+    }
+}
+
+@Composable
 private fun AccountStockList(api: AccountStocks, codes: Set<String>, search: Boolean,
+                             onStock: ((String) -> Unit)?,
                              heart: @Composable (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf<String?>(null) }
@@ -178,7 +208,7 @@ private fun AccountStockList(api: AccountStocks, codes: Set<String>, search: Boo
     LazyColumn {
         items(rows.filter { search || it.code in codes }, key = { it.code }) { stock ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).open(onStock?.let { { it(stock.code) } }).heightIn(min = 48.dp)) {
                     Text(stock.name + " " + stock.code)
                     Text(stock.price?.let { "$it 원" } ?: "시세 미제공")
                 }
