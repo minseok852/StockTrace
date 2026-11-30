@@ -17,7 +17,7 @@
 | 홈에서 시장 지표 확인 | `GET /market/indicators` | 코스피·코스닥의 지수값과 전일 대비 %, 원/달러의 1달러당 원화와 전일 대비 원화 차이, 지표별 기준 시각 |
 | 홈 인기 종목, 둘러보기 탭, 전체 보기 | 홈 인기는 `GET /stocks/rankings?sort=MOST_FAVORITED&limit=3`, 둘러보기는 선택한 탭의 `sort`와 `limit=3` | 순위, 종목, 가격, 전일 대비, 선택한 탭의 거래량, 관심 등록 계정 수 또는 최근 7일 조회 계정 수. 전체 보기는 같은 정렬의 첫 페이지부터 조회 |
 | 홈 최근 공시 카드 | `GET /disclosures?limit=2` | 전체 상장기업의 최신 유효 D002 접수 2건. 카드의 접수번호로 상세 이동 |
-| 홈 ‘임원들이 사고판 종목’ → 종목 상세 | `GET /insider-trades/rankings?side=BUY&limit=3` 또는 `side=SELL` → `GET /insider-trades` | 최근 30일 접수분의 장내 매수액·매도액 상위 종목, 거래 임원 수, 해당 순위를 구성한 거래 행. 6절 참조 |
+| 홈 ‘임원들이 사고판 종목’ → 종목 상세 | `GET /insider-trades/rankings?side=BUY&limit=3&period=LATEST_COMPLETE` 또는 `side=SELL` → `GET /insider-trades` | 원문을 모두 확인한 가장 최근 연속 30일의 장내 매수액·매도액 순위. 홈에 응답의 시작일·종료일을 표시하고 상세 근거 행은 같은 종료일을 사용한다. |
 | 검색창 진입, 기업명·코드 입력 | `GET /stocks`, `GET /stocks?q=삼성전자` | 조회 가능한 종목, 검색 결과 총건수, 종목별 가격과 기준 시각. ‘최근 공시한 기업’ 진입 화면은 최근 공시 응답을 기업별로 한 번씩 표시 |
 | 종목 상세, 가격 차트, 임원 거래 공시 | `GET /stocks/{stockCode}`, `GET /stocks/{stockCode}/chart`, `GET /disclosures?stockCode=005930` | 최근 30일의 거래일별 종가를 날짜순으로 표시한다. 공시 막대와 카드는 같은 접수번호로 이동한다. |
 | 주식 추적 → 기업 → 보유량 변화 또는 거래 유형 | `GET /disclosures?days=30&direction=ALL`, `GET /insider-trades?days=30&tradeType=ALL` | 상단 건수와 증감 목록은 보고서 단위, 거래 유형 목록은 원문 변동 행 단위. 6절 참조 |
@@ -222,6 +222,8 @@ DART 표본 10건의 대표 행 14개를 대조한 기록과 위의 보유량 �
 | 호출 | 요청 | 응답과 정렬 |
 |---|---|---|
 | `GET /insider-trades/rankings` | `side=BUY`(기본) 또는 `SELL`. 최근 30일 접수분으로 고정. 홈은 `limit=3`. | `{period, asOf, items, nextCursor}`. 항목은 `{rank, stock: StockSummary, amountKrw, executiveCount}`. 금액 내림차순, 동률이면 종목코드 오름차순. 등락률은 같은 종목의 `stock.quote.changePercent`를 쓴다. |
+
+홈은 `period=LATEST_COMPLETE`를 사용한다. 서버는 오늘과 공시 목록의 수집 종료일 중 이른 날짜부터 검사한다. 원문이나 변동 행을 확인하지 못한 유효 공시가 있으면 그 접수일 전날로 종료일을 옮겨 연속 30일을 다시 검증한다. `period.from`과 `period.to`는 양 끝을 포함한 실제 접수 기간이다. 검증된 기간에 적격 거래가 없으면 빈 목록, 검증 가능한 기간이 없으면 503이다. `period`와 `to`를 함께 지정하면 400이다. `period` 생략 시 오늘 또는 요청한 `to` 기준을 그대로 검사한다.
 | `GET /insider-trades` | `days=7/30/90`(기본 30), `tradeType=ALL/BUY/SELL`(기본 ALL), 선택적 `stockCode`. `scope=ALL_REPORTERS`가 기본. 홈 순위에서 진입할 때는 `scope=RANKED_EXECUTIVES`와 동일한 종목·유형·30일 조건을 전달한다. | `{period, items, nextCursor}`. 각 행은 `{receiptNo, rowNo, filedOn, stockCode, companyName, reporterName, position, reason, tradeType, changedOn, deltaShares, unitPriceKrw, amountKrw}`. 접수일·접수번호 내림차순, 원문 행 번호 오름차순. 행을 누르면 기존 공시 상세에서 해당 `rowNo`를 연다. |
 
 - **기간과 페이지**. 두 호출 모두 한국 날짜 기준 접수일 양끝을 포함하며 `period={from,to}`다. 홈 순위에서 날짜가 바뀌어도 상세에서 기간을 재현하도록 두 호출에 선택적 `to=YYYY-MM-DD`를 제공한다. 기본은 오늘이며 홈에서 받은 `period.to`를 상세로 전달한다. 미래 날짜·지원하지 않는 필터 조합은 400이다. 기본 20건, 최소 1건, 최대 50건과 1절의 커서 규칙을 적용한다.

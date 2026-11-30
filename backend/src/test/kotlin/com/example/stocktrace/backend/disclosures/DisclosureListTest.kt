@@ -38,6 +38,22 @@ class DisclosureListTest {
         assertEquals("A&B", detail.reporterName)
     }
 
+    @Test fun readsTradeRowsAfterAnUnescapedCorrectionCaption() {
+        val receipt = "20261124000142"
+        val xml = """<DOCUMENT><BODY><TE ACODE="CRP_CD">005930</TE><TE ACODE="CRP_NM">표본</TE>
+            <SPAN USERMARK="F-GL11 "><세부내역 변동 정정표>주1) 설명</SPAN>
+            <TABLE-GROUP ACLASS="RPT_RSN"><TR><TE ACODE="RPT_RSN">장내매수(+)</TE>
+            <TE ACODE="MDF_STK_CNT">72</TE></TR></TABLE-GROUP></BODY></DOCUMENT>"""
+        val directory = folder.root.toPath()
+        ZipOutputStream(Files.newOutputStream(directory.resolve("$receipt.zip"))).use {
+            it.putNextEntry(ZipEntry("$receipt.xml"))
+            it.write(xml.toByteArray())
+        }
+        val trade = DartArchiveRepository(directory).find(receipt)!!.transactions!!.single()
+        assertEquals("장내매수", trade.reason)
+        assertEquals(72L, trade.deltaShares)
+    }
+
     @Test fun homeAndContinuationUseTheSameSnapshot() {
         val index = DisclosureList()
         index.publish(snapshot)

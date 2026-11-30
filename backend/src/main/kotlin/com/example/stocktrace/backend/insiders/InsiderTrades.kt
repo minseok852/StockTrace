@@ -20,7 +20,7 @@ internal data class TradeRow(
 )
 
 private fun rows(item: DisclosureItem, detail: DisclosureDetail): List<TradeRow> =
-    (detail.transactions ?: throw CoverageUnavailable()).map { tx ->
+    (detail.transactions ?: throw CoverageUnavailable(LocalDate.parse(item.filedOn))).map { tx ->
         val type = when (tx.reason) {
             "장내매수" -> "BUY"
             "장내매도" -> "SELL"
@@ -37,10 +37,10 @@ private fun rows(item: DisclosureItem, detail: DisclosureDetail): List<TradeRow>
     }
 
 private data class Query(val ranking: Boolean, val days: Int, val type: String, val code: String?,
-    val executives: Boolean, val to: LocalDate?, val limit: Int)
+    val executives: Boolean, val to: LocalDate?, val limit: Int, val latestComplete: Boolean)
 
 private fun query(ranking: Boolean, params: Map<String,String>, today: LocalDate): Query {
-    val allowed = if (ranking) setOf("side","limit","to","cursor")
+    val allowed = if (ranking) setOf("side","limit","to","cursor","period")
         else setOf("days","tradeType","stockCode","scope","limit","to","cursor")
     require(params.keys.all { it in allowed })
     val days = params["days"] ?: "30"
@@ -57,9 +57,11 @@ private fun query(ranking: Boolean, params: Map<String,String>, today: LocalDate
         try { LocalDate.parse(it) } catch (e: DateTimeParseException) { throw IllegalArgumentException(e) }
     }
     require(to == null || to <= today)
+    val period = params["period"]
+    require(period == null || (period == "LATEST_COMPLETE" && to == null))
     val limit = (params["limit"] ?: "20").toIntOrNull()
     require(limit != null && limit in 1..50)
-    return Query(ranking, days.toInt(), type, code, executives, to, limit)
+    return Query(ranking, days.toInt(), type, code, executives, to, limit, period != null)
 }
 
 private data class Selection(val period: Period, val items: List<Any>, val asOf: String?) {
@@ -109,8 +111,24 @@ internal class InsiderTrades(private val snapshot: DisclosureSnapshot?, private 
         } else null
         val key = SelectionKey(filter, to, catalog?.version)
         return synchronized(selections) {
-            selections.getOrPut(key) { lazy { select(filter, to, catalog) } }
+            selections.getOrPut(key) { lazy {
+                if (filter.latestComplete) latestCompleteSelection(filter, to, catalog)
+                else select(filter, to, catalog)
+            } }
         }.value
+    }
+
+    private fun latestCompleteSelection(filter: Query, today: LocalDate, catalog: StockCatalog?): Selection {
+        val data = snapshot ?: throw CoverageUnavailable()
+        var end = minOf(today, LocalDate.parse(data.to))
+        while (true) {
+            try {
+                return select(filter, end, catalog)
+            } catch (failure: CoverageUnavailable) {
+                // All intervening windows would include this same unverified filing.
+                end = failure.incompleteFilingDate?.minusDays(1) ?: throw failure
+            }
+        }
     }
 
     private fun select(filter: Query, to: LocalDate, catalog: StockCatalog?): Selection {
@@ -121,8 +139,10 @@ internal class InsiderTrades(private val snapshot: DisclosureSnapshot?, private 
             .filter { it.filedOn in period.from..period.to && (filter.code == null || it.stockCode == filter.code) }
             .sortedWith(compareByDescending<DisclosureItem> { it.filedOn }.thenByDescending { it.receiptNo })
             .flatMap { item -> documents.computeIfAbsent(item.receiptNo) {
-                val detail = try { repository.find(item.receiptNo) } catch (_: java.io.IOException) { null }
-                    ?: throw CoverageUnavailable()
+                val detail = try { repository.find(item.receiptNo) }
+                    catch (_: InvalidDartArchive) { null }
+                    catch (_: java.io.IOException) { throw CoverageUnavailable() }
+                    ?: throw CoverageUnavailable(LocalDate.parse(item.filedOn))
                 rows(item,detail)
             } }
             .filter { (filter.code == null || it.stockCode == filter.code) &&
