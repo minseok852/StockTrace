@@ -3,6 +3,7 @@ package com.example.stocktrace.account
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
@@ -103,12 +104,12 @@ class AccountEmulatorTest {
                 }
             }
             compose.waitUntil(10000) {
-                compose.onAllNodes(androidx.compose.ui.test.hasText("♡ 관심 등록") and androidx.compose.ui.test.isEnabled())
+                compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("005930 관심 등록") and androidx.compose.ui.test.isEnabled())
                     .fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("♡ 관심 등록").performClick()
+            compose.onNodeWithContentDescription("005930 관심 등록").performClick()
             compose.waitUntil(10000) {
-                compose.onAllNodes(androidx.compose.ui.test.hasText("♥ 해제")).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("005930 관심 해제")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.runOnUiThread { compose.activity.setContent { } }
             checkRank(1)
