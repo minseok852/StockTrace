@@ -19,14 +19,21 @@ Invoke-RestMethod http://127.0.0.1:8080/api/v1/disclosures/20260731000755
 
 ## 종목 수집과 조회
 
-서버 프로세스 환경의 `DATA_GO_KR_SERVICE_KEY`에 금융위 상장종목정보·주식시세정보·주식발행정보에 승인된 디코딩 키를 설정한다. `STOCK_SNAPSHOT_PATH`는 수집기와 서버에서 같은 절대 경로로 지정한다.
+서버 프로세스 환경의 `DATA_GO_KR_SERVICE_KEY`에 금융위 상장종목정보·주식시세정보·주식발행정보에 승인된 공공데이터포털 키(Encoding 또는 Decoding)를 설정한다. `STOCK_SNAPSHOT_PATH`는 수집기와 서버에서 같은 절대 경로로 지정한다.
+
+`collect-stocks`는 전체 종목을 `GOOGLE_CLOUD_PROJECT`의 기본 Firestore DB와 대조한다. 수집기 계정에 문서 조회·생성·갱신 권한이 필요하다. 로컬에서는 해당 Windows 사용자로 `gcloud auth application-default login`을 한 번 실행해 자동 갱신되는 Google 기본 인증(ADC)을 준비한다. 에뮬레이터에서는 데모 프로젝트와 `FIRESTORE_EMULATOR_HOST`를 지정한다.
+
+Windows에서는 프로젝트 루트에서 `.\tools\collect-stocks.ps1`을 실행한다. 이 명령은 `.env`의 금융위 키와 Android 설정의 Firebase 프로젝트를 사용한다. 별도 워크트리에서는 `-ConfigRoot`로 시연 프로젝트의 경로를 지정하면 시연 서버와 동일한 `build/stocks/catalog.json`이 갱신된다. `STOCK_SNAPSHOT_PATH`가 설정돼 있으면 해당 파일을 사용한다. 아래는 환경 변수를 직접 지정한 경우의 Gradle 명령이다.
 
 ```powershell
-.\gradlew.bat -p backend run --args="collect-stocks 2026-09-29"
+$env:GOOGLE_CLOUD_PROJECT = "stocktrace-506e7"
+.\gradlew.bat -p backend run --args="collect-stocks"
 .\gradlew.bat -p backend run
 ```
 
 날짜를 생략하면 한국 날짜로 수집한다. 수집기에서 미확인 종목을 보고하면 코드와 ISIN을 원자료에서 확인한 뒤 재실행한다. 기존 종목이 다음 거래일 목록에서 사라지거나 같은 코드의 ISIN이 바뀌면, 해당 기준일의 주식발행정보에서 기존 ISIN·코드의 상장폐지일을 확인한다. 종전 게시일 이후, 새 기준일 이하의 종료 근거가 없으면 미확인 코드·ISIN과 함께 게시를 보류한다. 새 게시가 성공하기 전까지 서버는 직전 파일을 읽는다. 조회 예시는 `GET /api/v1/stocks?codes=005930,900140`이다. [종목 API 계약](../docs/api/api-design.md)
+
+지정일 수집은 `collect-stocks YYYY-MM-DD`로 실행한다. 과거 날짜 재현에는 별도 DB와 스냅샷 경로를 사용한다. Firestore 검증이 실패하면 명령은 실패하고 기존 로컬 카탈로그가 유지된다. 재실행하면 이미 일치하는 문서를 건너뛰고 나머지를 반영한다.
 
 ## 시장 지표
 

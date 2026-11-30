@@ -6,7 +6,7 @@
 
 1. 프로젝트 설정에서 Android 패키지 `com.example.stocktrace`의 등록 여부를 확인한다. 사용할 빌드 서명 SHA-1은 `.\gradlew.bat :app:signingReport`로 확인한다.
 2. Firebase Authentication에서 Google 로그인을 활성화하고 해당 서명과 웹 OAuth 클라이언트가 반영된 `google-services.json`을 `app/`에 둔다. Gradle이 로컬 파일에서 설정 리소스를 생성한다.
-3. Firestore 규칙과 지원 종목 문서 게시를 프로젝트 관리자와 조율한다. 등록 가능한 코드는 `stocks/{stockCode}` 문서가 존재하는 코드다. 종목 서버는 현재 로컬 카탈로그를 게시하므로 운영 Firestore에도 같은 완료본을 반영해야 한다. 기존 프로젝트에 규칙을 배포할 때는 기존 규칙과 먼저 대조한다.
+3. Firestore 규칙과 지원 종목 문서 게시를 프로젝트 관리자와 조율한다. 등록 가능한 코드는 `stocks/{stockCode}` 문서가 존재하는 코드다. 백엔드 일별 수집기가 로컬 카탈로그 교체 전에 전체 지원 종목을 Firestore에 동기화한다. [수집기 인증과 실행](../backend/README.md#종목-수집과-조회) 기존 프로젝트에 규칙을 배포할 때는 기존 규칙과 먼저 대조한다.
 4. Android 에뮬레이터의 기본 시세 서버 주소는 `http://10.0.2.2:8080/api/v1`이다. HTTPS 서버 주소는 Gradle 속성 `stocktraceApiUrl`로 설정한다. 검색·관심 목록 시세 표시에는 종목 API가 필요하다.
 
 ## 로컬 검증

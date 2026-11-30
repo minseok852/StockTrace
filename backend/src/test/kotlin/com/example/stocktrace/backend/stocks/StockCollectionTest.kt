@@ -51,7 +51,13 @@ class StockCollectionTest {
             val total = if ("basDt" in params) rows.size else 2
             JsonParser.parseString("""{"response":{"header":{"resultCode":"00"},"body":{"pageNo":${params["pageNo"]},"totalCount":$total,"items":{"item":[${rows.joinToString()}]}}}}""").asJsonObject
         }
-        collectStocks(path, day, fetch)
+        assertThrows(IllegalStateException::class.java) {
+            collectStocks(path, day, publish = { error("Firestore unavailable") }, fetch = fetch)
+        }
+        assertFalse(Files.exists(path))
+        var published: StockSnapshot? = null
+        collectStocks(path, day, publish = { published = it }, fetch = fetch)
+        assertEquals(readStockSnapshot(path), published)
         val stock = StockStore(path).current()!!.detail("005930")!!
         assertEquals(72000L, stock.quote.priceKrw)
         assertEquals("1.25", stock.quote.changePercent.toString())

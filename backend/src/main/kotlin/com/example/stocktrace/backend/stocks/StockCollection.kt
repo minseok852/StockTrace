@@ -1,5 +1,7 @@
 package com.example.stocktrace.backend.stocks
 
+import com.example.stocktrace.backend.decodedPublicDataKey
+
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.net.URI
@@ -62,7 +64,7 @@ private fun listedOn(day: LocalDate, fetch: StockFetch): List<JsonObject> {
     }
 }
 
-internal fun collectStocks(path: Path, today: LocalDate, fetch: StockFetch) {
+internal fun collectStocks(path: Path, today: LocalDate, publish: (StockSnapshot) -> Unit = {}, fetch: StockFetch) {
     val target = path.toAbsolutePath()
     Files.createDirectories(target.parent)
     FileChannel.open(target.resolveSibling(target.fileName.toString() + ".lock"), CREATE, WRITE).use { channel ->
@@ -139,6 +141,7 @@ internal fun collectStocks(path: Path, today: LocalDate, fetch: StockFetch) {
             val temp = Files.createTempFile(target.parent, "stock-", ".tmp")
             try {
                 Files.newBufferedWriter(temp).use { stockJson.toJson(snapshot, it) }
+                publish(snapshot)
                 Files.move(temp, target, ATOMIC_MOVE, REPLACE_EXISTING)
             } finally {
                 Files.deleteIfExists(temp)
@@ -151,8 +154,8 @@ internal fun collectConfiguredStocks(today: LocalDate = LocalDate.now(stockZone)
     val key = System.getenv("DATA_GO_KR_SERVICE_KEY")?.takeIf { it.isNotBlank() }
         ?: error("DATA_GO_KR_SERVICE_KEY에 공공데이터포털 일반 인증키(Decoding)를 설정해 주세요.")
     val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
-    collectStocks(stockPath(), today) { endpoint, params ->
-        val query = (params + ("serviceKey" to key)).entries.joinToString("&") { (name, value) ->
+    collectStocks(stockPath(), today, publish = ::publishFirestoreCatalog) { endpoint, params ->
+        val query = (params + ("serviceKey" to decodedPublicDataKey(key))).entries.joinToString("&") { (name, value) ->
             name + "=" + URLEncoder.encode(value, Charsets.UTF_8)
         }
         val url = URI.create("https://apis.data.go.kr/1160100/$endpoint?$query")
@@ -161,5 +164,5 @@ internal fun collectConfiguredStocks(today: LocalDate = LocalDate.now(stockZone)
         check(response.statusCode() == 200) { "공급처 HTTP ${response.statusCode()}" }
         JsonParser.parseString(response.body()).asJsonObject
     }
-    println("종목 목록과 거래일 종가 수집 완료")
+    println("종목 목록과 거래일 종가 수집 및 Firestore 동기화 완료")
 }
