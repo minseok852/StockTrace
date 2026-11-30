@@ -26,7 +26,7 @@ class StockMasterTest {
 
     @Test fun collectorPublishesConfirmedShareClassesAndRetainsBasicStockWithoutClose() {
         val path = dir.root.toPath().resolve("published.json")
-        collectStocks(path, day, fetch(issue))
+        collectStocks(path, day, fetch = fetch(issue))
         val catalog = StockStore(path).current()!!
         assertEquals(3, catalog.page(emptyMap()).total)
         assertEquals("발행법인", catalog.detail("000015")!!.companyName)
@@ -37,25 +37,25 @@ class StockMasterTest {
 
     @Test fun unconfirmedCandidateCannotReplaceThePublishedFile() {
         val path = dir.root.toPath().resolve("published.json")
-        collectStocks(path, day, fetch(issue))
+        collectStocks(path, day, fetch = fetch(issue))
         val old = Files.readAllBytes(path)
         for (bad in listOf(null, issue.replace("20210101","20260401"), issue.replace("20260310","20260309"),
             issue.replace("000015","000115"), issue.replace("1101112345678","0000000000000"),
             issue.replace("1101112345678","1101112222222"),
             issue.replace("0201","9999"), issue.replace("\"lstgAbolDt\":\"\"", "\"lstgAbolDt\":\"20260310\""))) {
-            val failure = assertThrows(IllegalStateException::class.java) { collectStocks(path, day, fetch(bad)) }
+            val failure = assertThrows(IllegalStateException::class.java) { collectStocks(path, day, fetch = fetch(bad)) }
             assertTrue(failure.message.orEmpty().contains("000015"))
             assertArrayEquals(old, Files.readAllBytes(path))
         }
         assertThrows(IllegalStateException::class.java) {
-            collectStocks(path, day, fetch(issue, foreign.replace("KYG5307W1015", "KYG5307W1023")))
+            collectStocks(path, day, fetch = fetch(issue, foreign.replace("KYG5307W1015", "KYG5307W1023")))
         }
         assertArrayEquals(old, Files.readAllBytes(path))
     }
 
     @Test fun rejectsSameDayLossAndMarketConflictWithoutChangingSnapshot() {
         val path = dir.root.toPath().resolve("published.json")
-        collectStocks(path, day, fetch(issue))
+        collectStocks(path, day, fetch = fetch(issue))
         val old = Files.readAllBytes(path)
         for (change in listOf("missing", "market")) {
             val delegate = fetch(issue)
@@ -123,7 +123,7 @@ class StockMasterTest {
             }
         }
         val before = Files.readAllBytes(path)
-        assertThrows(IllegalStateException::class.java) { collectStocks(path, day, delegate) }
+        assertThrows(IllegalStateException::class.java) { collectStocks(path, day, fetch = delegate) }
         assertArrayEquals(before, Files.readAllBytes(path))
     }
 
