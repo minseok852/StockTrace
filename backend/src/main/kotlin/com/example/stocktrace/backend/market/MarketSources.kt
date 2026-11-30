@@ -1,5 +1,6 @@
 package com.example.stocktrace.backend.market
 
+import com.example.stocktrace.backend.decodedPublicDataKey
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.net.URI
@@ -24,7 +25,7 @@ internal class MarketSources(
         if (name != null) {
             if (indexKey.isNullOrBlank()) return null
             val body = get(indexUrl,
-                mapOf("serviceKey" to indexKey, "idxNm" to name, "resultType" to "json", "numOfRows" to "100",
+                mapOf("serviceKey" to decodedPublicDataKey(indexKey), "idxNm" to name, "resultType" to "json", "numOfRows" to "100",
                     "beginBasDt" to day.minusDays(30).format(BASIC_ISO_DATE), "endBasDt" to day.format(BASIC_ISO_DATE)))
             return indexObservation(body, name, day)
         }
