@@ -54,9 +54,13 @@ internal fun createServer(archiveDirectory: Path, port: Int, stockStore: StockSt
     return server
 }
 
+private val viewerStore by lazy {
+    ViewerCounts(Path.of(System.getenv("STOCK_VIEWS_PATH") ?: "../build/stocks/views.db"))
+}
+
 private fun rankingsFor(store: StockStore) = StockRankings({
     try { store.current() } catch (_: StockDataUnavailable) { throw RankingUnavailable() }
-}, FirestoreFavoriteCounts()::read)
+}, FirestoreFavoriteCounts()::read, viewerCounts = viewerStore::current)
 
 private val sharedRankings by lazy { rankingsFor(sharedStocks) }
 
@@ -66,6 +70,8 @@ internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, in
     val path = exchange.requestURI.path
     if (path.startsWith(ASSEMBLY)) return assemblyApi.serve(exchange)
     if (path == "/api/v1/stocks/rankings") return serveStockRankings(exchange, stockRankings)
+    val viewPath = Regex("/api/v1/stocks/([^/]+)/views").matchEntire(path)
+    if (viewPath != null) return recordStockView(exchange, viewPath.groupValues[1], stockStore, viewerStore, FirebaseViewer::account)
     if (serveStocks(exchange, stockStore)) return
     val marketRoute = path == "/api/v1/market/indicators"
     val listing = path == DISCLOSURES.removeSuffix("/")

@@ -22,6 +22,24 @@ class StockRankingsTest {
     private val rankings = StockRankings({ universe }, { counts })
     private fun codes(page: RankingPage) = page.items.map { it.stock.stockCode }
 
+    @Test fun viewerCountsUseTheirOwnSourceAndPreservePagesAcrossWrites() {
+        val service = StockRankings({ universe }, { error("unexpected favorite read") }, viewerCounts = { ViewerSnapshot(java.time.Instant.now(), counts) })
+        val query = mapOf("sort" to "MOST_VIEWED", "limit" to "1")
+        val first = service.page(query)
+        assertEquals(listOf("000001"), codes(first))
+        assertEquals(2L, first.items.single().viewerCount)
+        assertNull(first.items.single().favoriteCount)
+        val next = query + ("cursor" to first.nextCursor!!)
+        counts = emptyMap()
+        assertTrue(service.page(query).items.isEmpty())
+        val second = service.page(next)
+        assertEquals(first.asOf, second.asOf)
+        assertEquals(listOf("000002"), codes(second))
+        assertEquals(2L, second.items.single().viewerCount)
+        assertEquals(second, service.page(next))
+        assertThrows(IllegalArgumentException::class.java) { service.page(next + ("sort" to "MOST_FAVORITED")) }
+    }
+
     @Test fun concurrentFirstPagesShareFavoriteRefresh() {
         val calls = AtomicInteger()
         val clients = 32
