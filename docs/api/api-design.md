@@ -15,7 +15,7 @@
 | 화면과 사용자 동작 | 요청 | 화면에서 쓰는 값 |
 |---|---|---|
 | 홈에서 시장 지표 확인 | `GET /market/indicators` | 코스피·코스닥의 지수값과 전일 대비 %, 원/달러의 1달러당 원화와 전일 대비 원화 차이, 지표별 기준 시각 |
-| 홈 인기 종목, 둘러보기 탭, 전체 보기 | 홈 인기는 `GET /stocks/rankings?sort=MOST_FAVORITED&limit=3`, 둘러보기는 선택한 탭의 `sort`와 `limit=3` | 순위, 종목, 가격, 전일 대비, 선택한 탭의 거래량 또는 관심 등록 계정 수. 전체 보기는 같은 정렬의 첫 페이지부터 조회 |
+| 홈 인기 종목, 둘러보기 탭, 전체 보기 | 홈 인기는 `GET /stocks/rankings?sort=MOST_FAVORITED&limit=3`, 둘러보기는 선택한 탭의 `sort`와 `limit=3` | 순위, 종목, 가격, 전일 대비, 선택한 탭의 거래량, 관심 등록 계정 수 또는 최근 7일 조회 계정 수. 전체 보기는 같은 정렬의 첫 페이지부터 조회 |
 | 홈 최근 공시 카드 | `GET /disclosures?limit=2` | 전체 상장기업의 최신 유효 D002 접수 2건. 카드의 접수번호로 상세 이동 |
 | 홈 ‘임원들이 사고판 종목’ → 종목 상세 | `GET /insider-trades/rankings?side=BUY&limit=3` 또는 `side=SELL` → `GET /insider-trades` | 최근 30일 접수분의 장내 매수액·매도액 상위 종목, 거래 임원 수, 해당 순위를 구성한 거래 행. 6절 참조 |
 | 검색창 진입, 기업명·코드 입력 | `GET /stocks`, `GET /stocks?q=삼성전자` | 조회 가능한 종목, 검색 결과 총건수, 종목별 가격과 기준 시각. ‘최근 공시한 기업’ 진입 화면은 최근 공시 응답을 기업별로 한 번씩 표시 |
@@ -32,6 +32,7 @@
 |---|---|---|
 | `GET /stocks` | 전체 상장 주식의 첫 페이지 | `limit=20`(1~50). 종목코드 오름차순. `q`를 입력하면 코드·종목명·법인명이 정확히 일치하는 결과를 먼저, 종목명 또는 법인명에 검색어가 포함된 결과를 다음에 표시한다. 각 그룹의 동률은 종목코드 오름차순이다. |
 | `GET /stocks?codes=005930,000660` | 요청한 코드 일괄 조회 | 한 요청에 1~50개. 페이지를 나누지 않고 `nextCursor=null`을 반환한다. 요청 순서를 유지하고 중복은 첫 항목만, 미등록 코드는 결과에서 제외한다. 등록된 종목의 시세가 비었으면 종목은 포함한다. |
+| `POST /stocks/{stockCode}/views` | 로그인 후 종목 상세에 진입할 때 빈 본문과 `Authorization: Bearer <Firebase ID token>` 전송 | 성공 204. 형식·본문·쿼리 오류 400, 누락·무효·익명 인증 401, 미등록 종목 404, 다른 메서드 405, 인증 또는 저장소 이용 불가 503. 서버에서 UID와 시간을 결정한다. |
 | `GET /stocks/rankings` | `sort=VOLUME`의 첫 페이지 | `limit=20`(1~50). 홈 둘러보기는 현재 선택한 정렬에 `limit=3`, 홈 인기 종목은 `sort=MOST_FAVORITED&limit=3`을 명시한다. 전체 보기는 같은 정렬의 첫 페이지를 요청한다. |
 | `GET /disclosures` | 전체 기간, 모든 상장기업의 D002, `direction=ALL`의 첫 페이지 | `limit=20`(1~50). 공시 탭은 최초 요청에 `days=30`, 홈 카드는 `limit=2`를 명시한다. |
 
@@ -125,7 +126,8 @@
 | 전일 대비·미수신 | 홈의 `changeKrw`, `changePercent`는 금융위원회 응답의 `vs`, `fltRt`를 각각 사용한다. 순위도 같은 거래일의 `fltRt`를 쓴다. 직전 거래일의 실제 종가는 `previousCloseKrw`로 별도 제공한다. 각 값이 누락되면 해당 값만 null로 두며 보합은 확인된 등락 0일 때만 표시한다. |
 | 시장 지표 | `{ items: [{ symbol, value, unit, changeValue, changePercent, referenceDate, asOf, fetchedAt, source, status }] }`. `KOSPI / KOSDAQ`은 `POINT`, `USD_KRW`는 `KRW_PER_USD`. 지표별 `status`는 `AVAILABLE / DELAYED / UNAVAILABLE`. 홈은 지수에 `changePercent`, 환율에 `changeValue`를 사용한다. 일별 고시값은 기준일 `referenceDate`로 표시하며 관측 시각이 없는 경우 `asOf`는 null이다. |
 | 종목 검색·일괄 조회 | 대상은 국내 상장 주식 전체다. 시세·공시 유무와 무관하게 검색한다. `q`는 앞뒤 공백 제거 후 이름 부분 일치 또는 6자리 코드 정확 일치. 빈 검색은 전체 대상, 정확 일치 우선 후 종목코드순. `codes`는 관심 목록용 쉼표 구분 코드 최대 50개이며 `q`와 함께 보낼 수 없다. 응답은 `{ total, items: StockSummary[], nextCursor }`. 0건도 정상 응답이다. |
-| 종목 순위 | `sort=GAINERS / LOSERS / VOLUME / MOST_FAVORITED`. 대상은 전체 상장 주식이다. 상승은 양수 등락률 내림차순, 하락은 음수 등락률 오름차순, 거래량은 해당 거래일 누적 주수 내림차순이다. 해당 지표가 없는 종목은 그 순위에서 제외한다. 동률은 코드 오름차순. `{ asOf, items: [{ rank, stock, favoriteCount }], nextCursor }`. 인기 종목은 `MOST_FAVORITED&limit=3`을 재사용한다. |
+| 종목 순위 | `sort=GAINERS / LOSERS / VOLUME / MOST_FAVORITED / MOST_VIEWED`. 대상은 전체 상장 주식이다. 상승은 양수 등락률 내림차순, 하락은 음수 등락률 오름차순, 거래량은 해당 거래일 누적 주수 내림차순이다. 해당 지표가 없는 종목은 그 순위에서 제외한다. 동률은 코드 오름차순. `{ asOf, items: [{ rank, stock, favoriteCount, viewerCount }], nextCursor }`. 인기 종목은 `MOST_FAVORITED&limit=3`을 재사용한다. |
+| 조회순 집계 | 공개 `MOST_VIEWED`는 서버 기준 `(asOf − 168시간, asOf]`에 상세를 조회한 서로 다른 로그인 계정 수(`viewerCount`)를 제공한다. 1명 이상인 상장 종목을 인원 내림차순·코드 오름차순으로 나열한다. 동일 커서의 시각·순번·인원은 고정된다. 다른 정렬의 viewerCount는 null이다. |
 | 인기 순위 집계 | 홈 인기 영역과 둘러보기의 ‘관심 등록순’ 탭은 같은 순위를 쓴다. 집계 시점에 해당 종목에 하트를 남겨 둔 계정 수(`favoriteCount`) 내림차순이며 기간 제한은 없다. 하트가 1개 이상인 종목만 포함하고 동률이면 종목코드 오름차순이다. 모두 0개이면 `items=[]`, `nextCursor=null`을 반환한다. |
 | 종목 상세와 차트 | `GET /stocks/{stockCode}/chart`는 한국 날짜 기준 오늘과 직전 29일을 조회한다. 응답은 `{ stockCode, period: { from, to }, source, status, points: [{ date, priceKrw }] }`. 공급처가 종가를 제공한 거래일에만 한 점을 표시하고 날짜 오름차순으로 정렬한다. 자료가 없으면 `status=UNAVAILABLE, points=[]`다. |
 

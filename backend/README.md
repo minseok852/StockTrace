@@ -144,3 +144,9 @@ try {
 연도마다 검증된 전체 명단을 싣고, 신고 미연결 의원도 포함한다. `holdings=null`은 미연결, 빈 배열은 신고 연결 후 보유 종목 0건이다. `quantity=null`은 수량 미확인, `party=null`은 당시 소속 미확인이다. `owner`는 연도 간 동일 명의인을 확인한 식별자다. 관계는 `SELF/SPOUSE/FAMILY`이며 종목 미연결은 `code=null`로 남긴다. 파일의 모든 연도는 같은 자료 모드를 사용한다. `OFFICIAL`은 게시·재제공 범위, 연도별 명단·소속 및 원문을 대조한 데이터에만 지정하며 연결된 신고마다 원문 URL이 필요하다. 표본 수량만 확인한 CSV는 이 조건을 충족하지 않는다.
 
 갱신할 때는 새 파일을 완성한 후 같은 경로에 원자적으로 교체한다. 서버는 파일 속성이 달라질 때 다시 검증한다. 파일이 없거나 스키마가 잘못되면 `GET /api/v1/assembly/years`가 503을 반환하고, 유효한 파일이 복구되면 서버 재시작 없이 200이 된다.
+
+## 상세 조회 기록과 공개 조회순
+
+JDK 21로 프로젝트 루트에서 `./gradlew -p backend installDist`를 실행한다. Windows 설치본은 `backend/build/install/stocktrace-backend/bin/stocktrace-backend.bat`이다. 서버의 `GOOGLE_CLOUD_PROJECT`를 앱의 Firebase 프로젝트 ID로 지정하고 Application Default Credentials를 설정한다. 서비스 계정 파일을 사용할 때는 저장소 밖에 두고 `GOOGLE_APPLICATION_CREDENTIALS`에 경로를 설정한다. `STOCK_VIEWS_PATH`에는 재시작 후에도 유지되는 쓰기 가능한 SQLite 파일의 절대 경로를 지정한다. 서버 인스턴스 하나가 해당 파일을 관리한다. 관심 종목은 Firestore에서 읽고 상세 진입 기록은 이 로컬 SQLite 파일에 저장한다.
+
+로컬 Auth 에뮬레이터 검증은 운영과 별도의 서버 프로세스에서 진행한다. `GOOGLE_CLOUD_PROJECT`는 같은 `demo-` 프로젝트 ID, `FIREBASE_AUTH_EMULATOR_HOST`는 `127.0.0.1:19099`, `STOCK_VIEWS_PATH`는 전용 테스트 DB로 설정한다. 앱도 같은 프로젝트와 Auth 에뮬레이터를 사용한다. 운영 환경에서는 에뮬레이터 변수를 해제한다. 로그인 계정으로 상세 진입 후 `curl.exe -i "http://127.0.0.1:8080/api/v1/stocks/rankings?sort=MOST_VIEWED"`로 공개 순위를 확인한다.
