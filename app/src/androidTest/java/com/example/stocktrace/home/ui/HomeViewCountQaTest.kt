@@ -5,6 +5,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.lifecycle.ViewModelProvider
+import com.example.stocktrace.HomeViewModel
 import com.example.stocktrace.MainActivity
 import com.example.stocktrace.R
 import com.google.android.gms.tasks.Tasks
@@ -25,12 +27,8 @@ import org.junit.Test
 class HomeViewCountQaTest {
     @get:Rule val ui = createEmptyComposeRule()
 
-    @Test fun twoDemoAccountsOpenDetailsFromLauncher() {
-        assumeTrue(InstrumentationRegistry.getArguments().getString("homeViewQa") == "true")
-        val instrument = InstrumentationRegistry.getInstrumentation()
-        val context = instrument.targetContext
-        val base = context.getString(R.string.account_stock_api)
-        require(base == "http://127.0.0.1:18765/api/v1")
+    private fun demoAuth(context: android.content.Context): FirebaseAuth {
+        require(context.getString(R.string.account_stock_api) == "http://127.0.0.1:18765/api/v1")
         val options = FirebaseOptions.Builder().setProjectId("demo-stocktrace")
             .setApplicationId("1:123456:android:demo").setApiKey("emulator-only-key").build()
         require(FirebaseApp.getApps(context).none { it.name == FirebaseApp.DEFAULT_APP_NAME })
@@ -38,10 +36,65 @@ class HomeViewCountQaTest {
         val auth = FirebaseAuth.getInstance(app)
         auth.useEmulator("127.0.0.1", 19099)
         FirebaseFirestore.getInstance(app).useEmulator("127.0.0.1", 18781)
-        fun signup() {
-            Tasks.await(auth.createUserWithEmailAndPassword(UUID.randomUUID().toString() + "@example.test",
-                UUID.randomUUID().toString()), 45, TimeUnit.SECONDS)
+        return auth
+    }
+
+    private fun signup(auth: FirebaseAuth) {
+        Tasks.await(auth.createUserWithEmailAndPassword(UUID.randomUUID().toString() + "@example.test",
+            UUID.randomUUID().toString()), 45, TimeUnit.SECONDS)
+    }
+
+    // Seed the isolated backend with at least 41 stocks with one synthetic viewer each.
+    @Test fun detailBackRestoresExpandedViewerSnapshotAndScroll() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("pagedViewQa") == "true")
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        val context = instrument.targetContext
+        val auth = demoAuth(context)
+        signup(auth)
+        fun click(text: String) {
+            ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text))
+            ui.onNodeWithText(text).performClick()
         }
+        val launch = requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+        ActivityScenario.launch<MainActivity>(launch).use { scenario ->
+            lateinit var model: HomeViewModel
+            scenario.onActivity { model = ViewModelProvider(it)[HomeViewModel::class.java] }
+            val state = model.actions.state
+            click("많이 본 종목")
+            click("전체 보기")
+            ui.waitUntil(15000) { state.value.fullList.data?.items?.size == 20 }
+            click("더 보기")
+            ui.waitUntil(15000) { state.value.fullList.data?.items?.size == 40 }
+            val snapshot = requireNotNull(state.value.fullList.data)
+            assertNotNull(snapshot.nextCursor)
+            val target = snapshot.items[24]
+            val node = ui.onNodeWithText(target.stockCode)
+            ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(target.stockCode))
+            val before = node.getUnclippedBoundsInRoot()
+            node.performClick()
+            ui.waitUntil(15000) { state.value.stocks.data?.items?.firstOrNull()?.stockCode == target.stockCode }
+            ui.onNodeWithText("종목코드  " + target.stockCode).assertIsDisplayed()
+            instrument.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            node.assertIsDisplayed()
+            assertEquals(before, node.getUnclippedBoundsInRoot())
+            assertEquals(snapshot, state.value.fullList.data)
+            click("더 보기")
+            ui.waitUntil(15000) { (state.value.fullList.data?.items?.size ?: 0) > 40 }
+            assertEquals(snapshot.items, state.value.fullList.data?.items?.take(40))
+            instrument.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            click("전체 보기")
+            ui.waitUntil(15000) { state.value.fullList.data?.items?.firstOrNull()?.stockCode == target.stockCode }
+            assertEquals(2L, state.value.fullList.data?.items?.first()?.viewerCount)
+        }
+        auth.signOut()
+    }
+
+    @Test fun twoDemoAccountsOpenDetailsFromLauncher() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("homeViewQa") == "true")
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        val context = instrument.targetContext
+        val base = context.getString(R.string.account_stock_api)
+        val auth = demoAuth(context)
         fun rows(sort: String) = JSONObject(URL("$base/stocks/rankings?sort=$sort&limit=20").openConnection().apply { connectTimeout = 6000; readTimeout = 12000 }.getInputStream().bufferedReader().use { it.readText() }).getJSONArray("items")
         val volume = rows("VOLUME")
         val a = volume.getJSONObject(0).getJSONObject("stock").getString("stockCode")
@@ -83,7 +136,7 @@ class HomeViewCountQaTest {
         }
         val empty = emptyMap<String, Int>()
         assertEquals("Use a fresh QA SQLite file", empty, counts())
-        signup()
+        signup(auth)
         val launch = requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
         ActivityScenario.launch<MainActivity>(launch).use {
             node("기업명 또는 종목코드 검색").performClick()
@@ -110,7 +163,7 @@ class HomeViewCountQaTest {
             detail(a, mapOf(a to 1), "A-repeat")
             detail(b, mapOf(a to 1, b to 1), "A-other")
             auth.signOut()
-            signup()
+            signup(auth)
             detail(a, mapOf(a to 2, b to 1), "B-first")
             auth.signOut()
             detail(a, mapOf(a to 2, b to 1), "signed-out")

@@ -35,8 +35,8 @@ internal class HomeController(
                 // An unavailable recorder must not interrupt navigation or replace the last public result.
                 return@launch
             }
+            // The open list and its cursors share one snapshot. Reopening fetches a fresh one.
             if (current.sort == HomeSort.MOST_VIEWED) retry(HomeArea.STOCKS)
-            if (current.fullSort == HomeSort.MOST_VIEWED) retry(HomeArea.FULL_LIST)
         }
     }
 

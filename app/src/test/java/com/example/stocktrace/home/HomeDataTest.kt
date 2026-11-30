@@ -58,11 +58,19 @@ class HomeDataTest {
                     && it.requestBody.read() == -1) {
                     count.incrementAndGet()
                     it.sendResponseHeaders(204, -1)
-                } else if (method == "GET" && auth == null && uri in listOf(
-                    "/stocks/rankings?sort=MOST_VIEWED&limit=3", "/stocks/rankings?sort=MOST_VIEWED&limit=20")) {
-                    val response = """{"asOf":"now","items":[{"rank":1,"viewerCount":${count.get()},"favoriteCount":900,
-                      "stock":{"stockCode":"005930","stockName":"삼성전자","quote":{"kind":"CLOSE","source":"금융위"}}}],
-                      "nextCursor":null}""".toByteArray()
+                } else if (method == "GET" && auth == null) {
+                    val page = when (uri) {
+                        "/stocks/rankings?sort=MOST_VIEWED&limit=3" -> 1..3 to null
+                        "/stocks/rankings?sort=MOST_VIEWED&limit=20" -> 1..20 to "second"
+                        "/stocks/rankings?sort=MOST_VIEWED&limit=20&cursor=second" -> 21..40 to "third"
+                        else -> error(uri)
+                    }
+                    val rows = page.first.joinToString(",") { rank ->
+                        val code = if (rank == 24) "005930" else rank.toString().padStart(6, '0')
+                        """{"rank":$rank,"viewerCount":${count.get()},"stock":{"stockCode":"$code","stockName":"$code","quote":{"kind":"CLOSE","source":"fixture"}}}"""
+                    }
+                    val cursor = page.second?.let { value -> "\"$value\"" } ?: "null"
+                    val response = """{"asOf":"v${count.get()}","items":[$rows],"nextCursor":$cursor}""".toByteArray()
                     it.sendResponseHeaders(200, response.size.toLong())
                     it.responseBody.write(response)
                 } else it.sendResponseHeaders(401, -1)
@@ -76,20 +84,28 @@ class HomeDataTest {
         try {
             withTimeout(6000) {
                 home.selectSort(HomeSort.MOST_VIEWED)
-                home.state.first { it.stocks.data?.items?.singleOrNull()?.viewerCount == 7L }
+                home.state.first { it.stocks.data?.items?.firstOrNull()?.viewerCount == 7L }
                 home.openFullList(HomeSort.MOST_VIEWED)
-                home.state.first { it.fullList.data?.items?.singleOrNull()?.viewerCount == 7L }
+                home.state.first { it.fullList.data?.items?.firstOrNull()?.viewerCount == 7L }
+                home.loadMore()
+                val snapshot = home.state.first { it.fullList.data?.items?.size == 40 }.fullList
                 home.onStockDetailOpened("005930")
                 yield()
-                assertEquals(2, requests.size)
+                assertEquals(3, requests.size)
                 token = "fixture-id-token"
                 home.onStockDetailOpened("005930")
-                home.state.first { it.stocks.data?.items?.singleOrNull()?.viewerCount == 8L &&
-                    it.fullList.data?.items?.singleOrNull()?.viewerCount == 8L }
+                home.state.first { it.stocks.data?.items?.firstOrNull()?.viewerCount == 8L }
+                assertEquals(snapshot, home.state.value.fullList)
+                assertEquals("third", snapshot.data?.nextCursor)
+                assertEquals("005930", snapshot.data?.items?.get(23)?.stockCode)
                 assertEquals(1, requests.count { it.startsWith("POST ") })
+                home.closeFullList()
+                home.openFullList(HomeSort.MOST_VIEWED)
+                home.state.first { it.fullList.data?.asOf == "v8" }
+                assertEquals(20, home.state.value.fullList.data?.items?.size)
                 for (limit in listOf(3, 20)) {
                     val saved = cache.get("$base/stocks/rankings?sort=MOST_VIEWED&limit=$limit")!!
-                    assertEquals(8L, rankPage(JsonParser.parseString(saved.body).asJsonObject, viewed = true).items.single().viewerCount)
+                    assertEquals(8L, rankPage(JsonParser.parseString(saved.body).asJsonObject, viewed = true).items.first().viewerCount)
                     assertFalse(saved.body.contains("fixture-id-token"))
                 }
             }
