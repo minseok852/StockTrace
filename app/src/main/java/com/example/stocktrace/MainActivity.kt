@@ -17,7 +17,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -134,11 +136,18 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
                             if (tab == Route.HOME && route == Route.HOME && state.fullSort != null) actions.closeFullList()
                             route = tab
                         }
-                    }.padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.background(if (selected) StockTraceColors.selectedBackground else StockTraceColors.page, StockTraceShapes.pill)
-                            .padding(horizontal = 14.dp, vertical = 3.dp)) { Art(tab.icon, 24) }
+                    }.padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        val color = if (selected) StockTraceColors.selectedText else StockTraceColors.secondaryText
+                        val icon = if (selected && tab == Route.FAVORITES) R.drawable.stock_heart_selected else tab.icon
+                        Box(Modifier.size(52.dp, 28.dp).background(
+                            if (selected) StockTraceColors.selectedBackground else StockTraceColors.page, StockTraceShapes.pill),
+                            contentAlignment = Alignment.Center) {
+                            Icon(painterResource(icon), contentDescription = null,
+                                modifier = Modifier.size(if (tab == Route.TRACKING) 22.dp else 20.dp), tint = color)
+                        }
                         Text(tab.label, style = StockTraceType.supporting,
-                            color = if (selected) StockTraceColors.selectedText else StockTraceColors.secondaryText)
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, color = color)
                     }
                 }
             }

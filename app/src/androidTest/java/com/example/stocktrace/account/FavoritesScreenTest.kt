@@ -2,18 +2,43 @@ package com.example.stocktrace.account
 
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import com.example.stocktrace.MainActivity
 import com.example.stocktrace.ui.design.StockTraceTheme
+import com.example.stocktrace.ui.design.StockTraceColors
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.math.BigDecimal
 
 class FavoritesScreenTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test fun favoritesTabFillsItsHeartAndReturnsHomeIconToGray() {
+        val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        val favorites = ui.onNode(hasText("관심 종목") and tab)
+        val home = ui.onNode(hasText("홈") and tab)
+        favorites.performClick().assertIsSelected()
+        fun iconPixels(node: SemanticsNodeInteraction, color: Int): Int {
+            val pixels = node.captureToImage().toPixelMap()
+            return (0 until pixels.height / 2).sumOf { y ->
+                (0 until pixels.width).count { x -> pixels[x,y].toArgb() == color }
+            }
+        }
+        val selectedColor = StockTraceColors.selectedText.toArgb()
+        assertTrue(iconPixels(favorites, selectedColor) > 0)
+        assertEquals(0, iconPixels(home, selectedColor))
+        assertTrue(iconPixels(home, StockTraceColors.secondaryText.toArgb()) > 0)
+        val pixels = favorites.captureToImage().toPixelMap()
+        assertEquals(selectedColor, pixels[pixels.width / 2, pixels.height / 3].toArgb())
+    }
 
     @Test fun lastRemovalShowsConfirmedEmptyAndOpensSearchWithoutOpeningStock() {
         val stock = AccountStock("005930", "삼성전자", 191700, "2026-11-30",
