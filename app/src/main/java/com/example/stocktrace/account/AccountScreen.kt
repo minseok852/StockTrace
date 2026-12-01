@@ -37,10 +37,16 @@ internal fun AccountScreen(
     },
     onSearch: (() -> Unit)? = null,
     onStock: ((String) -> Unit)? = null,
+    favorites: FavoritesDestination? = null,
     // Home and search can supply their own rows and place the same heart beside each stock.
     stockRows: (@Composable (heart: @Composable (String) -> Unit) -> Unit)? = null
 ) {
     if (firebase == null) {
+        if (favorites != null) {
+            FavoritesScreen(emptyList(), false, null, "관심 목록을 사용하려면 Firebase 앱 설정을 연결해 주세요.",
+                null, favorites.search, favorites.openStock) {}
+            return
+        }
         if (stockRows != null) {
             stockRows { code -> AccountHeart(code, false, false) {} }
             return
@@ -53,12 +59,12 @@ internal fun AccountScreen(
     val credentials = remember { CredentialManager.create(activity) }
     var revision by remember { mutableIntStateOf(0) }
     val session = remember { FavoritesSession(FirestoreFavorites(FirebaseFirestore.getInstance(firebase))) { revision++ } }
-    var user by remember { mutableStateOf(auth.currentUser) }
+    var user by remember { mutableStateOf(auth.currentUser?.takeUnless { it.isAnonymous }) }
     var signingIn by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf<String?>(null) }
     DisposableEffect(session) {
         val listener = FirebaseAuth.AuthStateListener {
-            user = it.currentUser
+            user = it.currentUser?.takeUnless { account -> account.isAnonymous }
             session.accountChanged(user?.uid)
         }
         auth.addAuthStateListener(listener)
@@ -103,7 +109,7 @@ internal fun AccountScreen(
     val heart: @Composable (String) -> Unit = { code ->
         val selected = code in codes
         AccountHeart(code, selected, heartsEnabled && code !in busy) {
-            if (auth.currentUser == null) login(code) else session.setFavorite(code, !selected)
+            if (auth.currentUser?.takeUnless { it.isAnonymous } == null) login(code) else session.setFavorite(code, !selected)
         }
     }
     if (stockRows != null) {
@@ -115,6 +121,13 @@ internal fun AccountScreen(
         return
     }
     val api = remember { AccountStocks(activity.getString(R.string.account_stock_api)) }
+    if (favorites != null) {
+        key(user?.uid) {
+            FavoritesRoute(api, favorites, codes, user == null || session.confirmedEmpty, session.ready,
+                loginError ?: session.error, if (session.readFailed) session::retryWatch else null, heart)
+        }
+        return
+    }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(user?.displayName ?: "마이", style = MaterialTheme.typography.titleLarge)
         user?.email?.let { Text(it) }

@@ -25,6 +25,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.stocktrace.account.AccountScreen
 import com.example.stocktrace.account.AccountStocks
+import com.example.stocktrace.account.FavoritesDestination
 import com.example.stocktrace.detail.StockDetailActions
 import com.example.stocktrace.detail.createStockDetailActions
 import com.example.stocktrace.home.data.createHomeActions
@@ -113,7 +114,11 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
                             StockSearchScreen(results, search::setQuery, search::loadMore, search::retry,
                                 { detailCode = it }, recent, heart)
                         }
-                        Route.MY, Route.FAVORITES -> AccountScreen(activity, onSearch = enterSearch, onStock = destinations.stock)
+                        Route.FAVORITES -> {
+                            val tradingDate = state.stocks.data?.items?.map { it.tradingDate }?.distinct()?.singleOrNull()
+                            AccountScreen(activity, favorites = FavoritesDestination(enterSearch, { detailCode = it }, tradingDate))
+                        }
+                        Route.MY -> AccountScreen(activity, onSearch = enterSearch, onStock = destinations.stock)
                         Route.TRACKING -> Unit
                     }
                 }

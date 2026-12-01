@@ -358,7 +358,7 @@ class StockSearchLauncherQaTest {
                     heart(code, true)
                 }
                 shot("favorites-three")
-                ui.onNodeWithText("종목 검색").performClick()
+                ui.onNodeWithText("종목 찾아보기").performClick()
                 input.performTextReplacement("005380")
                 input.performImeAction()
                 awaitText("현대차")

@@ -399,7 +399,7 @@ class StockDetailLauncherQaTest {
                 assertEquals(previous+2, counts().optInt("view:005930"))
                 shot("heart-cleared")
                 back()
-                expect("등록한 관심 종목이 없습니다")
+                expect("아직 관심 종목이 없어요")
             }
         } finally { auth.signOut() }
     }

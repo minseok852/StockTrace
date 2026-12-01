@@ -1,0 +1,63 @@
+package com.example.stocktrace.account
+
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import com.example.stocktrace.MainActivity
+import com.example.stocktrace.ui.design.StockTraceTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import java.math.BigDecimal
+
+class FavoritesScreenTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test fun lastRemovalShowsConfirmedEmptyAndOpensSearchWithoutOpeningStock() {
+        val stock = AccountStock("005930", "삼성전자", 191700, "2026-11-30",
+            changePercent = BigDecimal("7.04"), volumeShares = 24506445)
+        val rows = mutableStateOf(listOf(stock))
+        val empty = mutableStateOf(false)
+        var opened: String? = null
+        var searches = 0
+        ui.runOnUiThread {
+            ui.activity.setContent { StockTraceTheme {
+                FavoritesScreen(rows.value, empty.value, null, null, null, { searches++ }, { opened = it }) { code ->
+                    AccountHeart(code, true, true) { rows.value = emptyList() }
+                }
+            } }
+        }
+        ui.onNodeWithText("2026.11.30 종가 기준").assertIsDisplayed()
+        ui.onNodeWithText("191,700원").assertIsDisplayed()
+        ui.onNodeWithText("+7.04%").assertIsDisplayed()
+        ui.onNodeWithText("거래량 24,506,445주").assertIsDisplayed()
+        ui.onNodeWithText("삼성전자 005930").performClick()
+        assertEquals("005930", opened)
+        opened = null
+        ui.onNodeWithContentDescription("005930 관심 해제").assertHeightIsAtLeast(48.dp)
+            .assertWidthIsAtLeast(48.dp).performClick()
+        assertEquals(null, opened)
+        ui.onNodeWithText("아직 관심 종목이 없어요").assertDoesNotExist()
+        ui.runOnIdle { empty.value = true }
+        ui.onNodeWithText("아직 관심 종목이 없어요").assertIsDisplayed()
+        ui.onNodeWithText("종목 찾아보기").performClick()
+        assertEquals(1, searches)
+    }
+
+    @Test fun differentTradingDatesAndUnknownQuoteStayWithTheirOwnRows() {
+        val rows = listOf(AccountStock("005380", "현대차", 282000, "2026-11-30"),
+            AccountStock("000660", "SK하이닉스", 1200000, "2026-11-27"), AccountStock("888888", "888888", null))
+        ui.runOnUiThread {
+            ui.activity.setContent { StockTraceTheme {
+                FavoritesScreen(rows, false, "2026-12-01", null, null, {}, {}) {}
+            } }
+        }
+        ui.onNodeWithText("2026.12.01 종가 기준").assertDoesNotExist()
+        ui.onNodeWithText("2026.11.30 종가").assertExists()
+        ui.onNodeWithText("2026.11.27 종가").assertExists()
+        ui.onNodeWithText("시세 미제공").assertExists()
+        ui.onNodeWithText("거래일 미제공").assertExists()
+    }
+}
