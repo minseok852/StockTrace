@@ -1,11 +1,16 @@
 package com.example.stocktrace.account
 
+import android.accessibilityservice.AccessibilityService
+import android.os.Build
+import android.view.WindowInsetsController
+import android.view.inspector.WindowInspector
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.stocktrace.MainActivity
 import com.example.stocktrace.ui.design.StockTraceTheme
@@ -13,6 +18,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.util.UUID
@@ -45,7 +51,21 @@ class GuestFavoriteLoginTest {
             ui.onNodeWithText("취소").performClick()
             heading.assertDoesNotExist()
             heart.assertIsEnabled().assertIsOff().performClick()
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            heading.assertIsDisplayed()
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            ui.waitUntil(10_000) {
+                automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("계정을 선택하세요")
+                    ?.any { it.isVisibleToUser } == true
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ui.runOnIdle {
+                    val dialog = WindowInspector.getGlobalWindowViews().first { it.hasWindowFocus() }
+                    val appearance = checkNotNull(dialog.windowInsetsController).systemBarsAppearance
+                    assertTrue(appearance and WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS != 0)
+                }
+            }
+            assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            ui.waitUntil(10_000) { ui.onAllNodesWithText("계정을 선택하세요").fetchSemanticsNodes().isEmpty() }
             heading.assertDoesNotExist()
             assertEquals(0, calls.value)
             heart.assertIsEnabled().assertIsOff().performClick()
@@ -59,8 +79,10 @@ class GuestFavoriteLoginTest {
             assertEquals(1, calls.value)
         } finally {
             release.complete(Unit)
-            ui.runOnUiThread { ui.activity.setContent {} }
-            ui.waitForIdle()
+            if (ui.activityRule.scenario.state != Lifecycle.State.DESTROYED) {
+                ui.activityRule.scenario.onActivity { it.setContent {} }
+                ui.waitForIdle()
+            }
             app.delete()
         }
     }
