@@ -3,6 +3,7 @@ package com.example.stocktrace.search
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.example.stocktrace.MainActivity
 import com.example.stocktrace.account.AccountStock
@@ -35,6 +36,8 @@ class StockSearchScreenTest {
         compose.onNodeWithText("일치하는 종목이 없어요.").assertIsDisplayed()
         compose.runOnIdle { state = state.copy(total = null, failure = SearchFailure(isNetworkFailure = true)) }
         compose.onNodeWithText("인터넷에 연결되지 않았어요").assertIsDisplayed()
+        compose.onNodeWithText("Wi-Fi 또는 모바일 데이터 연결을 확인한 뒤\n다시 검색해 주세요.").assertIsDisplayed()
+        compose.onNodeWithText("다시 검색").assertWidthIsAtLeast(112.dp)
         compose.onNodeWithText("검색 결과 0건").assertDoesNotExist()
     }
 

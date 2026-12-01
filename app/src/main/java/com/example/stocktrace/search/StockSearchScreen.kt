@@ -179,9 +179,11 @@ private fun SearchError(failure: SearchFailure, retry: () -> Unit) {
         .padding(horizontal = 20.dp, vertical = 24.dp)) {
         Text(if (offline) "인터넷에 연결되지 않았어요" else "종목을 불러오지 못했어요", style = StockTraceType.stateTitle)
         Spacer(Modifier.height(6.dp))
-        Text(if (offline) "Wi-Fi 또는 모바일 데이터 연결을 확인한 뒤 다시 검색해 주세요." else "잠시 뒤 다시 검색해 주세요.",
+        Text(if (offline) "Wi-Fi 또는 모바일 데이터 연결을 확인한 뒤\n다시 검색해 주세요." else "잠시 뒤 다시 검색해 주세요.",
             style = StockTraceType.stateBody, color = StockTraceColors.secondaryText)
         Spacer(Modifier.height(20.dp))
-        Button(onClick = retry, modifier = Modifier.heightIn(min = StockTraceLayout.touchTarget)) { Text("다시 검색") }
+        Button(onClick = retry, modifier = Modifier.sizeIn(minWidth = 112.dp, minHeight = StockTraceLayout.touchTarget)) {
+            Text("다시 검색")
+        }
     }
 }
