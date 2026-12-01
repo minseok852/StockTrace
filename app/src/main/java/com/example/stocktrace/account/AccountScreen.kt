@@ -2,14 +2,11 @@ package com.example.stocktrace.account
 
 import android.app.Activity
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -18,7 +15,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.Alignment
 import com.example.stocktrace.home.ui.Art
-import com.example.stocktrace.home.ui.open
 import androidx.credentials.*
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.stocktrace.R
@@ -37,8 +33,6 @@ internal fun AccountScreen(
     firebase: FirebaseApp? = remember(activity) {
         FirebaseApp.getApps(activity).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
     },
-    onSearch: (() -> Unit)? = null,
-    onStock: ((String) -> Unit)? = null,
     favorites: FavoritesDestination? = null,
     chooseGoogleAccount: suspend (Activity, FirebaseAuth) -> String = ::signInWithGoogle,
     // Home and search can supply their own rows and place the same heart beside each stock.
@@ -54,52 +48,80 @@ internal fun AccountScreen(
             stockRows { code -> AccountHeart(code, false, false) {} }
             return
         }
-        Text("Google 로그인을 사용하려면 Firebase 앱 설정을 연결해 주세요.")
+        MyAccountScreen(
+            MyAccountState(signedIn = false, configured = false,
+                error = "Google 로그인을 사용하려면 Firebase 앱 설정을 연결해 주세요."),
+            onLogin = {}, onLogout = {}
+        )
         return
     }
-    val auth = remember { FirebaseAuth.getInstance(firebase) }
+    val auth = remember(firebase) { FirebaseAuth.getInstance(firebase) }
     val scope = rememberCoroutineScope()
-    val credentials = remember { CredentialManager.create(activity) }
+    val credentials = remember(activity) { CredentialManager.create(activity) }
     var revision by remember { mutableIntStateOf(0) }
-    val session = remember { FavoritesSession(FirestoreFavorites(FirebaseFirestore.getInstance(firebase))) { revision++ } }
-    var user by remember { mutableStateOf(auth.currentUser?.takeUnless { it.isAnonymous }) }
+    val usesFavorites = favorites != null || stockRows != null
+    val session = remember(firebase, usesFavorites) {
+        if (usesFavorites) FavoritesSession(FirestoreFavorites(FirebaseFirestore.getInstance(firebase))) { revision++ }
+        else null
+    }
+    var user by remember(auth) { mutableStateOf(auth.currentUser?.takeUnless { it.isAnonymous }) }
     var signingIn by remember { mutableStateOf(false) }
     var guestFavorite by rememberSaveable { mutableStateOf<String?>(null) }
     var loginError by remember { mutableStateOf<String?>(null) }
-    DisposableEffect(session) {
+    DisposableEffect(auth, session) {
         val listener = FirebaseAuth.AuthStateListener {
             user = it.currentUser?.takeUnless { account -> account.isAnonymous }
             if (user != null) guestFavorite = null
-            session.accountChanged(user?.uid)
+            session?.accountChanged(user?.uid)
         }
         auth.addAuthStateListener(listener)
         onDispose {
             auth.removeAuthStateListener(listener)
-            session.cancelLogin()
-            session.accountChanged(null)
+            session?.cancelLogin()
+            session?.accountChanged(null)
         }
     }
     fun login(code: String?) {
         if (signingIn) return
         signingIn = true
         loginError = null
-        session.beginLogin(code)
+        session?.beginLogin(code)
         scope.launch {
             try {
                 val uid = chooseGoogleAccount(activity, auth)
-                if (auth.currentUser?.takeUnless { it.isAnonymous }?.uid == uid) session.loginSucceeded(uid)
-                else session.cancelLogin()
+                if (auth.currentUser?.takeUnless { it.isAnonymous }?.uid == uid) session?.loginSucceeded(uid)
+                else session?.cancelLogin()
             } catch (_: GetCredentialCancellationException) {
-                session.cancelLogin()
+                session?.cancelLogin()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                session.cancelLogin()
+                session?.cancelLogin()
                 loginError = "Google 로그인에 실패했습니다. 계정과 연결 설정을 확인해 주세요."
             } finally {
                 signingIn = false
             }
         }
+    }
+    if (session == null) {
+        MyAccountScreen(
+            MyAccountState(
+                signedIn = user != null,
+                displayName = user?.displayName,
+                email = user?.email,
+                photoUrl = user?.photoUrl?.toString(),
+                signingIn = signingIn,
+                error = loginError
+            ),
+            onLogin = { login(null) },
+            onLogout = {
+                auth.signOut()
+                user = null
+                loginError = null
+                scope.launch { runCatching { credentials.clearCredentialState(ClearCredentialStateRequest()) } }
+            }
+        )
+        return
     }
     revision
     val codes = session.codes
@@ -135,41 +157,6 @@ internal fun AccountScreen(
             FavoritesRoute(api, favorites, codes, user == null || session.confirmedEmpty, session.ready,
                 loginError ?: session.error, if (session.readFailed) session::retryWatch else null, heart)
         }
-        return
-    }
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(user?.displayName ?: "마이", style = MaterialTheme.typography.titleLarge)
-        user?.email?.let { Text(it) }
-        if (user == null) {
-            GoogleSignInButton(stringResource(R.string.sign_in_with_google), enabled = !signingIn) { login(null) }
-        } else {
-            Button(onClick = {
-                session.cancelLogin()
-                auth.signOut()
-                session.accountChanged(null)
-                user = null
-                scope.launch { runCatching { credentials.clearCredentialState(ClearCredentialStateRequest()) } }
-            }) { Text("로그아웃") }
-        }
-        loginError?.let { Text(it) }
-        Row {
-            Text("관심 종목", Modifier.align(Alignment.CenterVertically))
-            onSearch?.let { TextButton(onClick = it) { Text("종목 검색") } }
-        }
-        session.error?.let { Text(it) }
-        if (user == null) {
-            Text("로그인하면 관심 종목을 확인할 수 있습니다.")
-            return@Column
-        }
-        if (!session.ready) {
-            if (!session.readFailed) Text("관심 목록을 불러오는 중입니다.")
-            else TextButton(onClick = session::retryWatch) { Text("관심 목록 다시 시도") }
-            if (codes.isEmpty()) return@Column
-            Text("이 기기에 저장된 관심 목록입니다.")
-        }
-        key(user?.uid) {
-            AccountStockList(api, session.codes, onStock, heart)
-        }
     }
 }
 
@@ -181,46 +168,6 @@ internal fun AccountHeart(code: String, selected: Boolean, enabled: Boolean, onC
             stateDescription = if (selected) "등록됨" else "미등록"
         }, contentAlignment = Alignment.Center) {
         Art(if (selected) R.drawable.stock_heart_selected else R.drawable.stock_heart, 22)
-    }
-}
-
-@Composable
-private fun AccountStockList(api: AccountStocks, codes: Set<String>,
-                             onStock: ((String) -> Unit)?,
-                             heart: @Composable (String) -> Unit) {
-    var attempt by remember { mutableIntStateOf(0) }
-    var rows by remember { mutableStateOf(emptyList<AccountStock>()) }
-    var failed by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    LaunchedEffect(codes, attempt) {
-        loading = true
-        failed = false
-        try {
-            rows = api.favorites(codes)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            failed = true
-            rows = codes.map { AccountStock(it, it, null) }
-        } finally {
-            loading = false
-        }
-    }
-    if (loading) Text("조회 중")
-    if (failed) TextButton(onClick = { attempt++ }) { Text("시세 조회 실패 · 다시 시도") }
-    if (!loading && !failed && rows.isEmpty() && codes.isEmpty()) {
-        Text("등록한 관심 종목이 없습니다.")
-    }
-    LazyColumn {
-        items(rows.filter { it.code in codes }, key = { it.code }) { stock ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f).open(onStock?.let { { it(stock.code) } }).heightIn(min = 48.dp)) {
-                    Text(stock.name + " " + stock.code)
-                    Text(stock.price?.let { "$it 원" } ?: "시세 미제공")
-                }
-                heart(stock.code)
-            }
-        }
     }
 }
 

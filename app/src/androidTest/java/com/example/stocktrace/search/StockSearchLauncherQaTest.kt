@@ -68,6 +68,10 @@ class StockSearchLauncherQaTest {
     private fun checkFavoritesTabIcon(selected: Boolean) {
         val tab = ui.onNode(hasText("관심 종목") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
         if (selected) tab.assertIsSelected() else tab.assertIsNotSelected()
+        if (selected) ui.waitUntil(5000) {
+            val pixels = tab.captureToImage().toPixelMap()
+            pixels[pixels.width / 2, pixels.height / 3].toArgb() == 0xffe34864.toInt()
+        }
         val icon = tab.captureToImage().toPixelMap()
         val center = icon[icon.width / 2, icon.height / 3].toArgb()
         if (selected) assertEquals("Selected navigation heart must match a saved stock", 0xffe34864.toInt(), center)

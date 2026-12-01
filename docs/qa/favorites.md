@@ -2,6 +2,23 @@
 
 2026년 12월 1일에 `feature-favorites-qa`에서 확인했다. 관심 목록의 기준은 `origin/main 6b7f82a`, 계정·시세 계약은 `f05bdf3`, 첫 화면 통합은 `5bede53`, 하단 탭 수정은 `7b8ae5a`다. 이후 비회원 하트에 앱 로그인 시트를 추가한 `93d1525`와 시스템 바 대비 수정 `3881ad2`를 통합했다.
 
+## 마이·서비스 안내 변경 후 검증 범위
+
+FAQ·조회순·라이선스 안내 보강 이후의 본문 전체 검사와 최신 일반 APK는 [마이 8개 프레임 비교 및 Pixel 시연 인계](my-account.md)에 기록했다.
+
+2026-12-01 Pixel 에뮬레이터 계측에서 마이의 서비스 안내 6개를 각각 열고 첫 본문 제목을 확인한 뒤 마이로 복귀했다. 상단 뒤로가기와 시스템 뒤로가기를 번갈아 사용했다. 계정 전환도 통과했다. JVM의 `MyAccountStateTest`는 1건 통과했다. Firebase 설정이 있고 로그인을 진행 중이지 않은 비회원에게만 로그인 버튼을 활성화하는 조건을 확인했다.
+
+최종 기기 검증은 Pixel_10_Pro_2(Android 16, API 36)에서 진행했다. 실제 Google 계정 선택을 취소한 뒤 다시 선택해 로그인했고, 선택한 이메일 표시와 로그아웃 후 이메일 제거를 확인했다. 관심 탭에서는 로그인 후 캐시 안내와 로그아웃 후 빈 목록 → 검색 → 뒤로가기를 확인했다. 서버 동기화 완료와 실제 계정의 종목 등록·삭제는 확인하지 않았다.
+
+마이·안내 계측은 2/2 통과했다. 기기 단독 실행에서 `FavoritesScreenTest`의 하트 중앙색 검사는 눌림 효과 도중 픽셀을 읽어 실패했다. 같은 좌표에서 정확한 색상 `#E34864`가 나타날 때까지 최대 5초 기다리도록 검사를 수정한 뒤 3회 연속 3/3 통과했다. 앞선 교차 실행의 날짜·해제 하트 탐색 실패는 단독 실행에서 재현되지 않았다.
+
+디버그 앱과 테스트 APK를 빌드·설치한 뒤 다음 명령으로 계측했다.
+
+```powershell
+adb shell am instrument -w -e class 'com.example.stocktrace.MainActivityTest#myTabOpensEveryGuideAndReturnsToMyProfile,com.example.stocktrace.account.MyAccountScreenTest' com.example.stocktrace.test/androidx.test.runner.AndroidJUnitRunner
+1..3 | ForEach-Object { adb shell am instrument -w -e class com.example.stocktrace.account.FavoritesScreenTest com.example.stocktrace.test/androidx.test.runner.AndroidJUnitRunner }
+```
+
 ## Google 로그인 버튼의 공식 자산과 실제 배치
 
 관심 시트의 ‘Google 계정으로 계속하기’와 마이의 ‘Google 계정으로 로그인’을 427×952dp, 320dpi, 글꼴 1.0의 Medium_Phone에서 열었다. 같은 Light 버튼을 두 위치에서 각각 캡처해 Android용 공식 자산과 비교했다. [Google 공식 지침](https://developers.google.com/identity/branding-guidelines) · [공식 버튼과 기기 버튼 확대](favorites-frames/brand-buttons.png)
