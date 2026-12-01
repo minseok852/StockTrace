@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -139,12 +140,14 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
                     }.padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         val color = if (selected) StockTraceColors.selectedText else StockTraceColors.secondaryText
-                        val icon = if (selected && tab == Route.FAVORITES) R.drawable.stock_heart_selected else tab.icon
+                        val favoriteSelected = selected && tab == Route.FAVORITES
+                        val icon = if (favoriteSelected) R.drawable.stock_heart_selected else tab.icon
                         Box(Modifier.size(52.dp, 28.dp).background(
                             if (selected) StockTraceColors.selectedBackground else StockTraceColors.page, StockTraceShapes.pill),
                             contentAlignment = Alignment.Center) {
                             Icon(painterResource(icon), contentDescription = null,
-                                modifier = Modifier.size(if (tab == Route.TRACKING) 22.dp else 20.dp), tint = color)
+                                modifier = Modifier.size(if (tab == Route.TRACKING) 22.dp else 20.dp),
+                                tint = if (favoriteSelected) Color.Unspecified else color)
                         }
                         Text(tab.label, style = StockTraceType.supporting,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, color = color)
