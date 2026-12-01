@@ -34,10 +34,10 @@ internal fun readStockSnapshot(path: Path): StockSnapshot = Files.newBufferedRea
 class StockStore internal constructor(private val path: Path, private val filingHistory: FilingHistory?) {
     constructor(path: Path = stockPath()) : this(path, null)
 
-    internal fun chart(code: String, today: LocalDate, filedOn: LocalDate?): StockChart? {
+    internal fun chart(code: String, today: LocalDate, filedOn: LocalDate?, days: Int? = null): StockChart? {
         val catalog = current() ?: throw StockDataUnavailable()
-        val chart = catalog.chart(code, today, filedOn) ?: return null
-        if (filedOn == null || filingHistory == null) return chart
+        val chart = catalog.chart(code, today, filedOn, days ?: 30) ?: return null
+        if ((filedOn == null && days == null) || filingHistory == null) return chart
         val from = LocalDate.parse(chart.period.from)
         val firstStored = catalog.earliestTradingDate?.let(LocalDate::parse)
         val to = minOf(firstStored?.minusDays(1) ?: today, LocalDate.parse(chart.period.to))

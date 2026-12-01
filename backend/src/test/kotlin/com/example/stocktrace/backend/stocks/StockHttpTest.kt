@@ -42,6 +42,27 @@ class StockHttpTest {
         assertEquals(2, calls)
     }
 
+    @Test fun annualWindowCombinesEarlierClosesWithSnapshotAndCachesProviderRead() {
+        val today = LocalDate.parse("2026-12-01")
+        val path = dir.root.toPath().resolve("annual.json")
+        val listing = Listing("005380", "현대차", "현대차", "KR7005380001")
+        val latest = DailyClose("005380", "2026-11-30", 282000, null, null, null, "2026-12-01T00:00:00Z")
+        Files.writeString(path, stockJson.toJson(StockSnapshot("v", latest.date, listOf(listing), listOf(latest))))
+        var calls = 0
+        val earlier = PricePoint("2025-12-02", 100000)
+        val store = StockStore(path, FilingHistory { stock, from, to ->
+            calls++
+            assertEquals(listing, stock)
+            assertEquals(LocalDate.parse(earlier.date), from)
+            assertEquals(LocalDate.parse("2026-11-29"), to)
+            listOf(earlier)
+        })
+        repeat(2) {
+            assertEquals(listOf(earlier, PricePoint(latest.date, latest.priceKrw)), store.chart("005380", today, null, 365)!!.points)
+        }
+        assertEquals(1, calls)
+    }
+
     @Test fun normalEntryPointServesSnapshotAndKeepsAnOpenPageAcrossRefresh() {
         val path = dir.root.toPath().resolve("catalog.json")
         val store = StockStore(path)
@@ -84,6 +105,14 @@ class StockHttpTest {
             assertEquals("UNAVAILABLE", quote["kind"].asString)
             assertTrue(quote["priceKrw"].isJsonNull)
             assertEquals(72000L, get("/005930/chart", 200)["points"].asJsonArray.single().asJsonObject["priceKrw"].asLong)
+            for (days in listOf(7, 30, 365)) {
+                val chart = get("/005930/chart?days=$days", 200)
+                assertEquals(today.minusDays(days - 1L).toString(), chart["period"].asJsonObject["from"].asString)
+                assertEquals(today.toString(), chart["period"].asJsonObject["to"].asString)
+                assertEquals(today.minusDays(1).toString(), chart["points"].asJsonArray.single().asJsonObject["date"].asString)
+            }
+            get("/005930/chart?days=8", 400, "INVALID_ARGUMENT")
+            get("/005930/chart?days=7&filedOn=$today", 400, "INVALID_ARGUMENT")
             val filing = today.minusDays(2)
             val window = get("/005930/chart?filedOn=$filing", 200)
             assertEquals(filing.minusDays(14).toString(), window["period"].asJsonObject["from"].asString)

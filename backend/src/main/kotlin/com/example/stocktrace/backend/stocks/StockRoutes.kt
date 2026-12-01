@@ -31,7 +31,11 @@ internal fun serveStocks(exchange: HttpExchange, store: StockStore): Boolean {
             store.page(StockQuery.parse(params)) ?: throw StockDataUnavailable()
         } else {
             val isChart = parts.size == 2
-            require(params.isEmpty() || (isChart && params.keys == setOf("filedOn")))
+            require(params.isEmpty() || (isChart && params.size == 1 && params.keys.single() in setOf("filedOn", "days")))
+            val days = params["days"]?.let { value ->
+                require(value in setOf("7", "30", "365"))
+                value.toInt()
+            }
             val today = LocalDate.now(stockZone)
             val filedOn = params["filedOn"]?.let {
                 require(it.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")))
@@ -42,7 +46,7 @@ internal fun serveStocks(exchange: HttpExchange, store: StockStore): Boolean {
                 date
             }
             val code = requireStockCode(parts.first())
-            if (isChart) store.chart(code, today, filedOn)
+            if (isChart) store.chart(code, today, filedOn, days)
             else (store.current() ?: throw StockDataUnavailable()).detail(code)
         }
         if (value == null) exchange.error(404, "NOT_FOUND", "등록된 종목을 찾을 수 없습니다.")

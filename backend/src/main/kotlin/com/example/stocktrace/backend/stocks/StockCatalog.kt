@@ -69,9 +69,9 @@ class StockCatalog(val version: String, listings: List<Listing>, closes: List<Da
         summary(it, days?.get(days.lastKey()))
     }
 
-    fun chart(code: String, today: LocalDate, filedOn: LocalDate? = null): StockChart? {
+    fun chart(code: String, today: LocalDate, filedOn: LocalDate? = null, days: Int = 30): StockChart? {
         val stock = detail(code) ?: return null
-        val from = filedOn?.minusDays(14) ?: today.minusDays(29)
+        val from = filedOn?.minusDays(14) ?: today.minusDays(days - 1L)
         val to = filedOn?.plusDays(14)?.coerceAtMost(today) ?: today
         val period = ChartPeriod(from.toString(), to.toString())
         val points = history[code].orEmpty().values.filter { it.date in period.from..period.to }
