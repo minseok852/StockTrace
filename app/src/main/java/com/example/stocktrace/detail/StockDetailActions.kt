@@ -16,6 +16,9 @@ internal data class DetailPage<T>(val items: List<T>, val nextCursor: String?, v
     val from: String? = null, val to: String? = null)
 internal data class TradePreview(val rowNo: Int, val reason: String?, val changedOn: String?,
     val deltaShares: Long?, val unitPriceKrw: BigDecimal?)
+internal data class ReceiptTrade(val rowNo: Int, val changedOn: String?, val securityType: String?,
+    val reason: String?, val deltaShares: Long?, val unitPriceKrw: BigDecimal?)
+internal data class ReceiptTransactions(val receiptNo: String, val rows: List<ReceiptTrade>?)
 internal data class IssuerDisclosure(val report: RecentDisclosure, val tradePreview: List<TradePreview>, val tradeRowCount: Int?)
 internal data class RankedTrade(val receiptNo: String, val rowNo: Int, val filedOn: String, val changedOn: String?,
     val reporterName: String?, val position: String?, val reason: String, val deltaShares: Long?,
@@ -33,7 +36,9 @@ internal data class StockDetailState(
     val disclosures: HomeSection<DetailPage<IssuerDisclosure>> = HomeSection(),
     val trades: HomeSection<DetailPage<RankedTrade>> = HomeSection(),
     val assembly: HomeSection<AssemblyHolding> = HomeSection(),
-    val members: HomeSection<DetailPage<StockMember>> = HomeSection()
+    val members: HomeSection<DetailPage<StockMember>> = HomeSection(),
+    val chartDays: Int = 7,
+    val receipts: Map<String, HomeSection<ReceiptTransactions>> = emptyMap()
 )
 
 internal interface StockDetailActions {
@@ -43,5 +48,8 @@ internal interface StockDetailActions {
     fun retry(area: DetailArea)
     fun loadMore(area: DetailArea)
     fun showChart(filedOn: String?)
+    fun showChartDays(days: Int)
+    fun loadReceipt(receiptNo: String)
+    fun retryReceipt(receiptNo: String)
     fun openMembers()
 }
