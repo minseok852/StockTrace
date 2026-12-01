@@ -82,3 +82,10 @@ python tools/collect-disclosure-basis.py basis.tsv 2026-11-18 2026-11-26 KR74718
 ### 공시 접수일 전후의 종가
 
 기업 상세 차트는 거래 변동일과 별도로 DART의 접수일을 표시한다. 일별 스냅샷이 시작되기 전의 종가는 같은 금융위원회 주식시세정보의 `getStockPriceInfo_V2`에서 ISIN과 기간으로 조회하고 종목코드·ISIN·거래일을 대조한다. 현대차 2026-11-16 접수 공시의 11월 13일·16일·17일 종가는 각각 269,500원·265,500원·259,000원으로 원응답과 일치했다. [금융위원회 주식시세정보](https://www.data.go.kr/data/15094808/openapi.do)
+
+## Android Google 로그인 버튼
+
+비회원 하트 시트와 마이 로그인은 같은 Light 버튼을 사용한다. Google의 Android용 여백은 왼쪽 12dp, 로고와 문구 사이 10dp, 오른쪽 12dp다. 흰색 배경에 1dp 안쪽 테두리(`#747775`)와 Google Sans Medium 14sp/20sp 문구(`#1F1F1F`)를 사용한다. 기본 버튼 높이는 40dp이며 터치 영역은 최소 48dp다. [Google 로그인 브랜딩 가이드](https://developers.google.com/identity/branding-guidelines)
+
+- **Google G**. 공식 번들의 `Android + Web/PNG @4x/Light/Theme=Light, Show text=Yes, Shape=Pill, Platform=Android+Web@4x.png`(720×160px)에서 로고 영역 (48, 40)–(128, 120)을 추출했다. 원본 픽셀을 유지한 80×80px 이미지를 xxxhdpi 리소스로 포함해 20dp로 표시한다. 로고는 Google의 브랜드 자산이며 앱에서 Google 인증을 시작하는 버튼에 브랜딩 가이드에 따라 사용한다. [공식 Android 원본 ZIP](https://developers.google.com/static/identity/images/signin-assets.zip) · [Google 브랜드 사용 지침](https://about.google/brand-resource-center/guidance/)
+- **Google Sans Medium**. Google Fonts에서 제공하는 500 굵기의 정적 TTF(`GoogleSans-Medium`)를 그대로 포함했다. 이 파일에 없는 한글 글리프는 Android의 한글 대체 글꼴로 표시한다. Google Sans Project Authors의 SIL Open Font License 1.1 전문과 상표 고지를 APK의 `assets/licenses/`에 동봉했다. [공식 배포 색인](https://fonts.googleapis.com/css2?family=Google+Sans:wght@500) · [사용한 TTF 원본](https://fonts.gstatic.com/s/googlesans/v76/4Ua_rENHsxJlGDuGo1OIlJfC6l_24rlCK1Yo_Iqcsih3SAyH6cAwhX9RFD48TE63OOYKtrw2IKli.ttf) · [OFL 원문](https://github.com/google/fonts/blob/main/ofl/googlesans/OFL.txt) · [상표 고지](https://github.com/google/fonts/blob/main/ofl/googlesans/TRADEMARKS.md)
