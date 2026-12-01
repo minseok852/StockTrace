@@ -39,39 +39,49 @@ $env:FIRESTORE_ACCESS_TOKEN = gcloud auth print-access-token --impersonate-servi
 
 ## Android 에뮬레이터가 오프라인일 때
 
-종목 상세 시연 APK는 기기의 `127.0.0.1:18767`로 접속한다. 아래 명령은 Android Studio의 **Terminal → PowerShell**에서 실행한다.
+관심 종목·종목 상세 시연 APK는 기기의 `127.0.0.1:18767`로 접속한다. Android Studio의 기본 ▶ Run 빌드는 `10.0.2.2:8080`을 사용한다. PC에서 HTTP 200이 나오고 포트를 연결해도 기본 빌드는 계속 8080에 요청한다. 아래 명령은 이 시연 PC의 PowerShell에서 실행한다.
 
-1. **PC에서 서버를 확인한다.** 다음 명령이 `200`을 반환해야 한다. 연결이 거부되면 시연용 종목·공시 데이터를 사용하는 백엔드를 `PORT=18767`로 먼저 실행한다. [백엔드 실행 방법](./backend/README.md)
+1. **백엔드를 확인한다.** 서버가 꺼져 있으면 이 PC에 준비된 시연 스크립트로 시작한다. 마지막 줄의 `200`은 PC에서 삼성전자 시세를 읽었다는 뜻이다. [백엔드 실행 방법](./backend/README.md)
 
    ```powershell
-   (Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:18767/api/v1/stocks/005380').StatusCode
+   $serverScript = "$env:USERPROFILE\orca\workspaces\StockTrace\home-api\build\hyundai-qa\start-period-demo.ps1"
+   if (-not (Get-NetTCPConnection -LocalPort 18767 -State Listen -ErrorAction SilentlyContinue)) {
+       & $serverScript
+       Start-Sleep -Seconds 3
+   }
+   (Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:18767/api/v1/stocks/005930').StatusCode
    ```
 
-2. **에뮬레이터를 다시 시작했다면 포트를 연결한다.** `adb devices -l`에서 Pixel의 상태가 `device`인지 확인한다. 기기 번호가 다르면 `emulator-5554`를 표시된 번호로 바꾼다.
+2. **시연 APK를 설치한다.** Android Studio의 **Device Manager → Pixel_10_Pro_2 → ▶**로 기기를 켠다. 같은 PowerShell 창에서 아래 명령을 실행한다. `devices -l`에 표시되는 기기 번호가 다르면 `$device` 값을 바꾼다. `install -r`은 기존 로그인과 관심 종목을 보존하며, 성공하면 `Success`가 뜬다.
 
    ```powershell
    $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
    & $adb devices -l
-   & $adb -s emulator-5554 reverse tcp:18767 tcp:18767
-   & $adb -s emulator-5554 reverse --list
+   $device = 'emulator-5554'
+   $demoRoot = "$env:USERPROFILE\orca\workspaces\StockTrace\home-qa"
+   $apk = Join-Path $demoRoot 'build\favorites-qa\stocktrace-favorites-demo.apk'
+   & $adb -s $device install -r $apk
    ```
 
-   목록에 `tcp:18767 tcp:18767`이 보이면 앱의 **다시 연결**을 누른다.
-
-3. **Android Studio에서 ▶ Run을 누른 뒤라면 앱 주소도 확인한다.** 기본 빌드는 `10.0.2.2:8080`을 사용한다. 2단계의 포트 연결을 유지하고, **종목 상세 작업 트리 루트**(이 PC에서는 `C:\Users\82102\orca\workspaces\StockTrace\home-qa`)에서 보관한 시연 APK를 다시 설치한다. `install -r`은 기존 앱 데이터를 유지한다.
+3. **포트를 연결하고 앱을 연다.** `reverse --list`에 `tcp:18767 tcp:18767`이 보이면 기기에서 PC의 시연 서버에 접속할 수 있다.
 
    ```powershell
-   & $adb -s emulator-5554 install -r .\build\detail-period-qa\stocktrace-detail-period-demo.apk
+   & $adb -s $device reverse tcp:18767 tcp:18767
+   & $adb -s $device reverse --list
+   & $adb -s $device shell am start -n com.example.stocktrace/.MainActivity
    ```
 
-   새 체크아웃에 보관 APK가 없으면 같은 루트에서 시연 주소를 지정해 빌드하고 설치한다.
+   에뮬레이터만 재시작했다면 APK를 다시 설치할 필요 없이 포트를 다시 연결하면 된다. Android Studio의 **▶ Run**으로 기본 빌드를 설치한 경우에는 **2단계의 APK 설치부터** 다시 실행한다.
+
+   보관한 APK가 없으면 관심 화면 소스와 로컬 Firebase 설정이 있는 작업 트리에서 아래와 같이 빌드·설치한 뒤 3단계를 실행한다.
 
    ```powershell
+   Set-Location $demoRoot
    .\gradlew.bat "-PstocktraceApiUrl=http://127.0.0.1:18767/api/v1" :app:assembleDebug
-   & $adb -s emulator-5554 install -r .\app\build\outputs\apk\debug\app-debug.apk
+   & $adb -s $device install -r .\app\build\outputs\apk\debug\app-debug.apk
    ```
 
-앱을 열고 **검색 → 현대차(005380) → 거래 더 보기**까지 눌러 종가와 거래 내역이 표시되는지 확인한다.
+앱에서 **검색 → 현대차(005380)**로 종가를 확인한다. 로그인 상태이고 저장한 종목이 있으면 **관심 종목** 탭에서도 종가·거래량·기준일을 확인할 수 있다.
 
 ## 데이터와 구현 범위
 

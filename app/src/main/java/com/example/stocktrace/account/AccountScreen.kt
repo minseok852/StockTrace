@@ -6,8 +6,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -37,10 +39,17 @@ internal fun AccountScreen(
     },
     onSearch: (() -> Unit)? = null,
     onStock: ((String) -> Unit)? = null,
+    favorites: FavoritesDestination? = null,
+    chooseGoogleAccount: suspend (Activity, FirebaseAuth) -> String = ::signInWithGoogle,
     // Home and search can supply their own rows and place the same heart beside each stock.
     stockRows: (@Composable (heart: @Composable (String) -> Unit) -> Unit)? = null
 ) {
     if (firebase == null) {
+        if (favorites != null) {
+            FavoritesScreen(emptyList(), false, null, "관심 목록을 사용하려면 Firebase 앱 설정을 연결해 주세요.",
+                null, favorites.search, favorites.openStock) {}
+            return
+        }
         if (stockRows != null) {
             stockRows { code -> AccountHeart(code, false, false) {} }
             return
@@ -53,12 +62,14 @@ internal fun AccountScreen(
     val credentials = remember { CredentialManager.create(activity) }
     var revision by remember { mutableIntStateOf(0) }
     val session = remember { FavoritesSession(FirestoreFavorites(FirebaseFirestore.getInstance(firebase))) { revision++ } }
-    var user by remember { mutableStateOf(auth.currentUser) }
+    var user by remember { mutableStateOf(auth.currentUser?.takeUnless { it.isAnonymous }) }
     var signingIn by remember { mutableStateOf(false) }
+    var guestFavorite by rememberSaveable { mutableStateOf<String?>(null) }
     var loginError by remember { mutableStateOf<String?>(null) }
     DisposableEffect(session) {
         val listener = FirebaseAuth.AuthStateListener {
-            user = it.currentUser
+            user = it.currentUser?.takeUnless { account -> account.isAnonymous }
+            if (user != null) guestFavorite = null
             session.accountChanged(user?.uid)
         }
         auth.addAuthStateListener(listener)
@@ -75,15 +86,9 @@ internal fun AccountScreen(
         session.beginLogin(code)
         scope.launch {
             try {
-                val id = activity.resources.getIdentifier("default_web_client_id", "string", activity.packageName)
-                check(id != 0)
-                val option = GetSignInWithGoogleOption.Builder(activity.getString(id)).build()
-                val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
-                val selected = credentials.getCredential(activity, request).credential
-                val token = GoogleIdTokenCredential.createFrom(selected.data).idToken
-                val result = auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).awaitResult()
-                val uid = checkNotNull(result.user?.uid)
-                if (auth.currentUser?.uid == uid) session.loginSucceeded(uid)
+                val uid = chooseGoogleAccount(activity, auth)
+                if (auth.currentUser?.takeUnless { it.isAnonymous }?.uid == uid) session.loginSucceeded(uid)
+                else session.cancelLogin()
             } catch (_: GetCredentialCancellationException) {
                 session.cancelLogin()
             } catch (e: CancellationException) {
@@ -99,12 +104,22 @@ internal fun AccountScreen(
     revision
     val codes = session.codes
     val busy = session.busy
-    val heartsEnabled = !signingIn && (user == null || session.ready)
+    val heartsEnabled = !signingIn && guestFavorite == null && (user == null || session.ready)
     val heart: @Composable (String) -> Unit = { code ->
         val selected = code in codes
         AccountHeart(code, selected, heartsEnabled && code !in busy) {
-            if (auth.currentUser == null) login(code) else session.setFavorite(code, !selected)
+            if (auth.currentUser?.takeUnless { it.isAnonymous } == null) {
+                if (!signingIn && guestFavorite == null) guestFavorite = code
+            } else session.setFavorite(code, !selected)
         }
+    }
+    guestFavorite?.let { code ->
+        GuestFavoriteLoginSheet(onDismiss = { guestFavorite = null }, onContinue = {
+            if (guestFavorite == code) {
+                guestFavorite = null
+                login(code)
+            }
+        })
     }
     if (stockRows != null) {
         Column {
@@ -115,11 +130,18 @@ internal fun AccountScreen(
         return
     }
     val api = remember { AccountStocks(activity.getString(R.string.account_stock_api)) }
+    if (favorites != null) {
+        key(user?.uid) {
+            FavoritesRoute(api, favorites, codes, user == null || session.confirmedEmpty, session.ready,
+                loginError ?: session.error, if (session.readFailed) session::retryWatch else null, heart)
+        }
+        return
+    }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(user?.displayName ?: "마이", style = MaterialTheme.typography.titleLarge)
         user?.email?.let { Text(it) }
         if (user == null) {
-            Button(enabled = !signingIn, onClick = { login(null) }) { Text("Google 로그인") }
+            GoogleSignInButton(stringResource(R.string.sign_in_with_google), enabled = !signingIn) { login(null) }
         } else {
             Button(onClick = {
                 session.cancelLogin()
@@ -200,6 +222,17 @@ private fun AccountStockList(api: AccountStocks, codes: Set<String>,
             }
         }
     }
+}
+
+private suspend fun signInWithGoogle(activity: Activity, auth: FirebaseAuth): String {
+    val id = activity.resources.getIdentifier("default_web_client_id", "string", activity.packageName)
+    check(id != 0)
+    val option = GetSignInWithGoogleOption.Builder(activity.getString(id)).build()
+    val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+    val selected = CredentialManager.create(activity).getCredential(activity, request).credential
+    val token = GoogleIdTokenCredential.createFrom(selected.data).idToken
+    val result = auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).awaitResult()
+    return checkNotNull(result.user?.uid)
 }
 
 private suspend fun <T> com.google.android.gms.tasks.Task<T>.awaitResult(): T =

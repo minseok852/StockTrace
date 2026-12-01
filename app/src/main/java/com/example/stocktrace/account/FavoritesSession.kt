@@ -18,34 +18,42 @@ internal class FavoritesSession(private val store: FavoriteStore, private val ch
         get() = if (readFailed) "서버에서 관심 목록을 확인하지 못했습니다." else writeError
     var ready = false
         private set
+    val confirmedEmpty: Boolean
+        get() = ready && codes.isEmpty() && busy.isEmpty()
     private var owner: String? = null
     private var unsubscribe: (() -> Unit)? = null
     private var generation = 0L
-    private var loginTarget: String? = null
+    private var subscription = 0L
+    private data class PendingLogin(val stockCode: String?)
+    private var pendingLogin: PendingLogin? = null
 
     fun accountChanged(uid: String?) {
         if (owner == uid) return
         generation++
-        unsubscribe?.invoke()
-        unsubscribe = null
         if (owner != null) cancelLogin()
         owner = uid
-        ready = false
         codes = emptySet()
         busy = emptySet()
-        readFailed = false
         writeError = null
+        watch(uid)
+    }
+
+    private fun watch(uid: String?) {
+        val current = ++subscription
+        unsubscribe?.invoke()
+        unsubscribe = null
+        ready = false
+        readFailed = false
         if (uid != null) {
-            val current = generation
             unsubscribe = store.watch(uid, { values, confirmed ->
-                if (current == generation) {
+                if (current == subscription) {
                     codes = values
                     ready = confirmed
                     if (confirmed) readFailed = false
                     changed()
                 }
             }, { keepCachedCodes ->
-                if (current == generation) {
+                if (current == subscription) {
                     if (!keepCachedCodes) codes = emptySet()
                     ready = false
                     readFailed = true
@@ -57,21 +65,29 @@ internal class FavoritesSession(private val store: FavoriteStore, private val ch
     }
 
     fun retryWatch() {
-        val uid = owner ?: return
-        accountChanged(null)
-        accountChanged(uid)
+        owner?.let(::watch)
     }
 
-    fun beginLogin(code: String?) { loginTarget = code }
-    fun cancelLogin() { loginTarget = null }
+    fun beginLogin(code: String?) {
+        if (pendingLogin == null) pendingLogin = PendingLogin(code)
+    }
+    fun cancelLogin() { pendingLogin = null }
     fun loginSucceeded(uid: String) {
-        accountChanged(uid)
-        val code = loginTarget ?: return
+        val target = pendingLogin ?: return
         cancelLogin()
-        setFavorite(code, true)
+        if (owner != null && owner != uid) return
+        accountChanged(uid)
+        val code = target.stockCode ?: return
+        // The guest explicitly requested an addition, even if the account's first snapshot is still in flight.
+        if (!ready || code !in codes) save(code, true)
     }
 
     fun setFavorite(code: String, present: Boolean) {
+        if (!ready || (code in codes) == present) return
+        save(code, present)
+    }
+
+    private fun save(code: String, present: Boolean) {
         val uid = owner ?: return
         if (code in busy) return
         val current = generation
