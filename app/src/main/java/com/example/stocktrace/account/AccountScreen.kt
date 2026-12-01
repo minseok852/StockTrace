@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -140,7 +141,7 @@ internal fun AccountScreen(
         Text(user?.displayName ?: "마이", style = MaterialTheme.typography.titleLarge)
         user?.email?.let { Text(it) }
         if (user == null) {
-            Button(enabled = !signingIn, onClick = { login(null) }) { Text("Google 로그인") }
+            GoogleSignInButton(stringResource(R.string.sign_in_with_google), enabled = !signingIn) { login(null) }
         } else {
             Button(onClick = {
                 session.cancelLogin()
