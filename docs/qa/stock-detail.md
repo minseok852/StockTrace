@@ -2,6 +2,14 @@
 
 기준 브랜치 `origin/main`의 `7609461`에서 시작했다. 로컬 `feature-stock-detail-qa`에 데이터 계약 `9ea93da`, 데이터 구현 `1422673`, 화면 수정 `32dc038`을 통합했다. 비교 대상은 Figma 페이지 `87:874`의 ‘종목 상세’ 섹션에 있는 427×952 프레임 12개다. [Figma 기업 상세](https://www.figma.com/design/vffh5rjHdioDiQrClJd0XX/?node-id=178-2822)
 
+## 차트 검증 판정
+
+**최근 30일 거래일별 종가는 통과했다. 장중 실시간 차트는 공급처와 수신 계약 결정 전으로 검증 대기다.** 현재 시연 APK의 차트 응답에는 거래일과 종가가 들어 있다. 장중 체결시각·가격의 수신, 화면 갱신 주기, 지연·단절·복구는 아직 검증하지 않았다.
+
+- 2026-12-01 11:59 KST에 Pixel 설치본과 보관 APK의 SHA-256이 일치함을 확인했다. 실제 8080 서버의 `GET /api/v1/stocks/{code}/chart`를 다시 조회한 결과 삼성전자·SK하이닉스·현대차 각각 20개 점의 날짜와 가격이 기존 기기 계측에서 대조한 60개 값과 모두 일치했다. [실제 3종목 차트](detail-frames/live.jpg)
+- 서버는 최근 30일 중 저장된 거래일의 종가만 반환한다. 앱은 응답의 `points[].date`와 `priceKrw`를 그대로 사용한다. 선은 이웃한 두 점을 직선으로 잇고, 터치와 이전·다음 선택은 수신한 점에만 맞춰진다. 거래일 사이에 체결 틱이나 가격을 생성하는 경로는 없다. [서버 이력 조회](../../backend/src/main/kotlin/com/example/stocktrace/backend/stocks/StockCatalog.kt) · [앱 응답 해석](../../app/src/main/java/com/example/stocktrace/detail/StockDetailRepository.kt) · [그리기와 선택](../../app/src/main/java/com/example/stocktrace/home/ui/CloseChart.kt)
+- 격리 기기의 빈 응답(`UNAVAILABLE`, `points=[]`) 캡처에는 조회 기간과 종가가 없다는 안내만 표시됐다. 그리기 코드는 이 분기에서 반환한다. 차트 최초 조회가 503인 계측에서는 오류·재시도를 표시하고, 응답 복구 후 수신한 4개 거래일로 차트를 그렸다. 미수신 화면에 시안 곡선이나 임의 가격을 채우지 않았다. [빈 응답 캡처](detail-frames/106-1673.jpg) · [부분실패 계측](../../app/src/androidTest/java/com/example/stocktrace/detail/StockDetailLauncherQaTest.kt)
+
 ## 프레임별 비교
 
 각 비교 이미지 왼쪽은 Figma 원본, 오른쪽은 Medium_Phone의 전체 기기 화면이다. 기기는 854×1904px, 320dpi, 글꼴 1.0배로 맞췄다. 비교용 종가와 거래·공시·의원 자료는 루프백 하네스가 제공한다.
