@@ -8,8 +8,8 @@
 |---|---|
 | 홈 | 종목명·코드 검색, 거래량순·관심 등록순·최근 7일 조회순 전환, 최근 지분 공시 |
 | 공시 | 접수일 기준 7·30·90일, 보고 수량 증가·감소, 정정 표시, 공시 원문 열기 |
-| 관심 종목 | 계정별 관심 등록·해제, 저장한 종목 가격과 공시 재조회 |
-| 마이 | Google 로그인·로그아웃, 동기화 상태 및 출처 안내 |
+| 관심 종목 | 계정별 관심 등록·해제, 저장한 종목의 종가·등락률·거래량, 관심 목록 동기화 실패 시 재시도 |
+| 마이 | Google 로그인·로그아웃, 계정 프로필, 서비스 소개·FAQ·데이터 출처·약관·개인정보·라이선스 안내 |
 
 홈은 상위 3개 종목의 원화 가격을 오른쪽에 크게 보여 준다. 거래량과 관심 등록 계정 수는 선택한 정렬에 따라 가격 아래에 작게 표시한다. 종목을 누르면 종목 상세로, 공시를 누르면 해당 보고서 상세로 이동한다. 홈·검색·관심·종목 상세에서는 같은 기준 시각의 가격을 사용한다.
 
@@ -58,8 +58,8 @@ $env:FIRESTORE_ACCESS_TOKEN = gcloud auth print-access-token --impersonate-servi
    $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
    & $adb devices -l
    $device = 'emulator-5554'
-   $demoRoot = "$env:USERPROFILE\orca\workspaces\StockTrace\home-qa"
-   $apk = Join-Path $demoRoot 'build\favorites-qa\stocktrace-favorites-demo.apk'
+   $demoRoot = "$env:USERPROFILE\orca\StockTrace"
+   $apk = Join-Path $demoRoot 'build\my-qa\stocktrace-my-demo.apk'
    & $adb -s $device install -r $apk
    ```
 
@@ -73,15 +73,17 @@ $env:FIRESTORE_ACCESS_TOKEN = gcloud auth print-access-token --impersonate-servi
 
    에뮬레이터만 재시작했다면 APK를 다시 설치할 필요 없이 포트를 다시 연결하면 된다. Android Studio의 **▶ Run**으로 기본 빌드를 설치한 경우에는 **2단계의 APK 설치부터** 다시 실행한다.
 
-   보관한 APK가 없으면 관심 화면 소스와 로컬 Firebase 설정이 있는 작업 트리에서 아래와 같이 빌드·설치한 뒤 3단계를 실행한다.
+   보관한 APK가 없으면 마이 수정본과 로컬 Firebase 설정이 있는 같은 저장소 루트에서 다시 빌드하고 3단계를 실행한다.
 
    ```powershell
    Set-Location $demoRoot
    .\gradlew.bat "-PstocktraceApiUrl=http://127.0.0.1:18767/api/v1" :app:assembleDebug
-   & $adb -s $device install -r .\app\build\outputs\apk\debug\app-debug.apk
+   New-Item -ItemType Directory -Force (Split-Path $apk) | Out-Null
+   Copy-Item .\app\build\outputs\apk\debug\app-debug.apk $apk -Force
+   & $adb -s $device install -r $apk
    ```
 
-앱에서 **검색 → 현대차(005380)**로 종가를 확인한다. 로그인 상태이고 저장한 종목이 있으면 **관심 종목** 탭에서도 종가·거래량·기준일을 확인할 수 있다.
+앱 하단 **마이**에서 계정 카드와 서비스 안내 여섯 항목을 연다. **홈 → 검색 → 현대차(005380)**에서 서버 종가를 확인할 수 있다. 로그인 상태이고 저장한 종목이 있으면 **관심 종목**에도 종가·거래량·기준일이 표시된다.
 
 ## 데이터와 구현 범위
 

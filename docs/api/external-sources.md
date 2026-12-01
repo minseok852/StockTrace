@@ -83,6 +83,16 @@ python tools/collect-disclosure-basis.py basis.tsv 2026-11-18 2026-11-26 KR74718
 
 기업 상세 차트는 거래 변동일과 별도로 DART의 접수일을 표시한다. 일별 스냅샷이 시작되기 전의 종가는 같은 금융위원회 주식시세정보의 `getStockPriceInfo_V2`에서 ISIN과 기간으로 조회하고 종목코드·ISIN·거래일을 대조한다. 현대차 2026-11-16 접수 공시의 11월 13일·16일·17일 종가는 각각 269,500원·265,500원·259,000원으로 원응답과 일치했다. [금융위원회 주식시세정보](https://www.data.go.kr/data/15094808/openapi.do)
 
+## 마이의 데이터 출처 안내
+
+마이 → 데이터 출처에서 보여 주는 설명은 APK에 포함한다. 임원·주요주주 거래의 주당 단가와 수량은 OpenDART 공시 원문에 기재된 값이다. 종목 종가는 금융위원회 주식시세정보의 해당 거래일 값이다. 공시 접수일은 금융감독원이 보고서를 받은 날짜이므로 개별 거래일과 다를 수 있다. 코스피·코스닥은 금융위원회 일별 지수, 원/달러는 한국수출입은행 매매기준율이다. 각 공급처의 원본 링크와 표본 검증 범위는 위 ‘기업 공시·시세·환율에 사용하는 외부 서비스’ 표에 있다.
+
+보유량 증감과 순위는 StockTrace의 계산 결과다. 보유량 증감은 직전 보고와 비교할 수 있을 때 표시한다. 거래량·등락률 순위는 일별 시세로 계산하고, 관심 등록순은 해당 종목을 관심 목록에 등록한 계정 수로 집계한다. 안내 열람 시 외부 공급처를 호출하지 않는다. [Figma 데이터 출처 화면](https://www.figma.com/design/vffh5rjHdioDiQrClJd0XX/?node-id=105-1756)
+
+## Android 기본 프로필 이미지
+
+마이의 기본 프로필 이미지 `my_profile_avatar.png`는 StockTrace Figma 로그인 전 화면의 기본 프로필 레이어에서 직접 내보냈다. 로그인 후 계정 사진의 출처는 Firebase 사용자의 `photoUrl`이며, 사진이 없거나 로딩 중이거나 요청이 실패하면 같은 기본 이미지를 사용한다. [기본 프로필 원본 레이어](https://www.figma.com/design/vffh5rjHdioDiQrClJd0XX/?node-id=103-2893)
+
 ## Android Google 로그인 버튼
 
 비회원 하트 시트와 마이 로그인은 같은 Light 버튼을 사용한다. Google의 Android용 여백은 왼쪽 12dp, 로고와 문구 사이 10dp, 오른쪽 12dp다. 흰색 배경에 1dp 안쪽 테두리(`#747775`)와 Google Sans Medium 14sp/20sp 문구(`#1F1F1F`)를 사용한다. 기본 버튼 높이는 40dp이며 터치 영역은 최소 48dp다. [Google 로그인 브랜딩 가이드](https://developers.google.com/identity/branding-guidelines)

@@ -82,18 +82,21 @@ class AccountEmulatorTest {
             try {
                 assertEquals(emptySet<String>() to false, observations.poll(20, TimeUnit.SECONDS))
                 compose.runOnUiThread {
-                    compose.activity.setContent { AccountScreen(compose.activity, firebase = app) }
+                    compose.activity.setContent {
+                        AccountScreen(compose.activity, firebase = app,
+                            favorites = FavoritesDestination({}, {}, null))
+                    }
                 }
                 compose.onNodeWithText("관심 목록을 불러오는 중입니다.").assertIsDisplayed()
-                compose.onNodeWithText("등록한 관심 종목이 없습니다.").assertDoesNotExist()
+                compose.onNodeWithText("아직 관심 종목이 없어요").assertDoesNotExist()
                 Tasks.await(db.enableNetwork(), 20, TimeUnit.SECONDS)
                 // Both snapshots contain zero documents. Only the second was confirmed by the server.
                 assertEquals(emptySet<String>() to true, observations.poll(20, TimeUnit.SECONDS))
                 compose.waitUntil(10000) {
-                    compose.onAllNodes(androidx.compose.ui.test.hasText("등록한 관심 종목이 없습니다."))
+                    compose.onAllNodes(androidx.compose.ui.test.hasText("아직 관심 종목이 없어요"))
                         .fetchSemanticsNodes().isNotEmpty()
                 }
-                compose.onNodeWithText("등록한 관심 종목이 없습니다.").assertIsDisplayed()
+                compose.onNodeWithText("아직 관심 종목이 없어요").assertIsDisplayed()
             } finally {
                 stop()
                 compose.runOnUiThread { compose.activity.setContent { } }

@@ -29,6 +29,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.stocktrace.account.AccountScreen
 import com.example.stocktrace.account.AccountStocks
 import com.example.stocktrace.account.FavoritesDestination
+import com.example.stocktrace.account.LocalOpenServiceGuide
+import com.example.stocktrace.account.ServiceGuide
+import com.example.stocktrace.account.ServiceGuideScreen
 import com.example.stocktrace.detail.StockDetailActions
 import com.example.stocktrace.detail.createStockDetailActions
 import com.example.stocktrace.home.data.createHomeActions
@@ -66,6 +69,7 @@ private enum class Route(val label: String, val icon: Int) {
 @Composable
 private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: StockSearchActions, detail: StockDetailActions) {
     var route by rememberSaveable { mutableStateOf(Route.HOME) }
+    var guide by rememberSaveable { mutableStateOf<ServiceGuide?>(null) }
     val state by actions.state.collectAsStateWithLifecycle()
     val pages = rememberSaveableStateHolder()
     var searchOrigin by rememberSaveable { mutableStateOf(Route.HOME) }
@@ -87,10 +91,18 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
     val destinations = HomeDestinations(search = enterSearch, stock = { detailCode = it },
         insider = { code, side, to -> detailSide = side; detailTo = to; detailCode = code })
     BackHandler(detailCode != null || route != Route.HOME) {
-        if (detailCode != null) closeDetail() else route = if (route == Route.SEARCH) searchOrigin else Route.HOME
+        when {
+            guide != null -> guide = null
+            detailCode != null -> closeDetail()
+            else -> route = if (route == Route.SEARCH) searchOrigin else Route.HOME
+        }
     }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
+            guide?.let {
+                ServiceGuideScreen(it) { guide = null }
+                return@Column
+            }
             val code = detailCode
             if (code != null) {
                 LaunchedEffect(code, detailSide, detailTo) { detail.open(code, detailSide, detailTo) }
@@ -121,7 +133,9 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
                             val tradingDate = state.stocks.data?.items?.map { it.tradingDate }?.distinct()?.singleOrNull()
                             AccountScreen(activity, favorites = FavoritesDestination(enterSearch, { detailCode = it }, tradingDate))
                         }
-                        Route.MY -> AccountScreen(activity, onSearch = enterSearch, onStock = destinations.stock)
+                        Route.MY -> CompositionLocalProvider(LocalOpenServiceGuide provides { guide = it }) {
+                            AccountScreen(activity)
+                        }
                         Route.TRACKING -> Unit
                     }
                 }

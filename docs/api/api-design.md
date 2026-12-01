@@ -26,6 +26,10 @@
 | 하트 등록·해제, 관심 종목 열기 | Firebase Auth + Firestore, `GET /stocks?codes=005930,000660` | 계정의 저장 목록을 구독하고 해당 코드의 시세를 한 번에 조회 |
 | 마이, 서비스 안내 6개 화면 | Firebase Auth 사용자 정보, 앱 내 안내 문서 | 이름·이메일·로그인 상태, 소개·FAQ·출처·이용약관·개인정보처리방침·오픈소스 라이선스 |
 
+**마이 탭의 구현 계약.** 마이를 열면 Android가 Firebase Auth의 현재 사용자와 인증 상태 변경을 읽는다. 익명 사용자는 비회원으로 표시한다. 로그인은 Credential Manager에서 받은 Google ID 토큰을 Firebase 자격 증명으로 교환하고, 로그아웃은 Firebase Auth에서 처리한다. 마이 진입 자체가 만드는 StockTrace HTTP 요청과 Firestore 관심 목록 구독은 각각 0건이다. 로그아웃한 뒤에도 기존 계정의 관심 문서는 보존된다.
+
+안내 본문은 앱에 포함한다. 이번 화면 변경에 따른 Kotlin 서버 경로·응답 필드·오류 코드와 DB 스키마 변경은 없다. Android 설계 초안의 `/sessions/google`, `/sessions/current`, `/me`, `/me/favorites`는 서버가 세션과 관심 목록을 관리할 경우의 제안이다. 현재 앱에서 사용하는 인증·관심 저장 경로는 위 표를 따른다.
+
 ### 목록 요청의 기본값
 
 | 호출 | 파라미터 생략 시 | 페이지 크기와 정렬 |

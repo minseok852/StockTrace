@@ -38,6 +38,8 @@ class FavoritesScreenTest {
             return pixels[pixels.width / 2, pixels.height / 3].toArgb()
         }
         val pink = 0xFFE34864.toInt()
+        // The platform press ripple can briefly tint the selected icon after a tap.
+        ui.waitUntil(5_000) { heartCenter() == pink }
         assertEquals(pink, heartCenter())
         assertEquals(0, iconPixels(home, selectedColor))
         assertTrue(iconPixels(home, StockTraceColors.secondaryText.toArgb()) > 0)

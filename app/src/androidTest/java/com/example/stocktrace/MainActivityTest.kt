@@ -19,10 +19,23 @@ class MainActivityTest {
         compose.onNodeWithText("거래량순").assertIsSelected()
     }
 
-    @Test fun opensAccountFromLauncher() {
+    @Test fun myTabOpensEveryGuideAndReturnsToMyProfile() {
         compose.onNodeWithText("마이").performClick()
-        if (com.google.firebase.FirebaseApp.getApps(compose.activity).isEmpty())
-            compose.onNodeWithText("Google 로그인을 사용하려면 Firebase 앱 설정을 연결해 주세요.").assertIsDisplayed()
-        else compose.onNodeWithText("종목 검색").assertIsDisplayed()
+        val guides = listOf(
+            "서비스 소개" to "StockTrace로 보는 정보",
+            "자주 묻는 질문 (FAQ)" to "시세와 공시 단가가 왜 다른가요?",
+            "데이터 출처" to "임원·주요주주 보고",
+            "이용약관" to "서비스 범위 · 시안",
+            "개인정보처리방침" to "계정과 관심 종목 · 시안",
+            "오픈소스 라이선스" to "앱에서 사용하는 라이브러리"
+        )
+        guides.forEachIndexed { index, (title, firstHeading) ->
+            compose.onNodeWithText(title).performScrollTo().performClick()
+            compose.onNodeWithText(firstHeading).assertIsDisplayed()
+            compose.onNodeWithText("마이").assertDoesNotExist()
+            if (index % 2 == 0) compose.onNodeWithContentDescription("뒤로가기").performClick()
+            else compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithText("마이").assertIsSelected()
+        }
     }
 }
