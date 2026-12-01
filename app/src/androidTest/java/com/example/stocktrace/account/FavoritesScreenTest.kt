@@ -33,11 +33,19 @@ class FavoritesScreenTest {
             }
         }
         val selectedColor = StockTraceColors.selectedText.toArgb()
-        assertTrue(iconPixels(favorites, selectedColor) > 0)
+        fun heartCenter(): Int {
+            val pixels = favorites.captureToImage().toPixelMap()
+            return pixels[pixels.width / 2, pixels.height / 3].toArgb()
+        }
+        val pink = 0xFFE34864.toInt()
+        assertEquals(pink, heartCenter())
         assertEquals(0, iconPixels(home, selectedColor))
         assertTrue(iconPixels(home, StockTraceColors.secondaryText.toArgb()) > 0)
-        val pixels = favorites.captureToImage().toPixelMap()
-        assertEquals(selectedColor, pixels[pixels.width / 2, pixels.height / 3].toArgb())
+        home.performClick().assertIsSelected()
+        favorites.assertIsNotSelected()
+        assertEquals(StockTraceColors.page.toArgb(), heartCenter())
+        assertEquals(0, iconPixels(favorites, pink))
+        assertTrue(iconPixels(favorites, StockTraceColors.secondaryText.toArgb()) > 0)
     }
 
     @Test fun lastRemovalShowsConfirmedEmptyAndOpensSearchWithoutOpeningStock() {
