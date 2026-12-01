@@ -1,52 +1,48 @@
 package com.example.stocktrace.account
 
-import java.net.HttpURLConnection
-import java.net.URL
+import com.example.stocktrace.home.data.readHomeResponse
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import java.net.URLEncoder
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 internal data class AccountStock(val code: String, val name: String, val price: Long?, val tradingDate: String? = null)
+internal data class StockSearchPage(val total: Int, val items: List<AccountStock>, val nextCursor: String?)
 
 internal class AccountStocks(private val baseUrl: String) {
-    suspend fun search(query: String) = withContext(Dispatchers.IO) {
-        fetch("q=" + URLEncoder.encode(query, "UTF-8"))
+    suspend fun search(query: String) = searchPage(query).items
+
+    suspend fun searchPage(query: String, cursor: String? = null): StockSearchPage {
+        val term = query.trim()
+        val path = buildString {
+            append("/stocks?")
+            if (term.isNotEmpty()) append("q=").append(encode(term)).append('&')
+            append("limit=20")
+            if (cursor != null) append("&cursor=").append(encode(cursor))
+        }
+        val page = request(path)
+        return StockSearchPage(page.get("total").asInt, rows(page), page.get("nextCursor").takeUnless { it.isJsonNull }?.asString)
     }
 
-    suspend fun favorites(codes: Set<String>) = withContext(Dispatchers.IO) {
+    suspend fun favorites(codes: Set<String>): List<AccountStock> =
         codes.chunked(50).flatMap { batch ->
-            val stocks = fetch("codes=" + batch.joinToString(",")).associateBy { it.code }
+            val stocks = rows(request("/stocks?codes=" + batch.joinToString(","))).associateBy { it.code }
             batch.map { stocks[it] ?: AccountStock(it, it, null) }
         }
-    }
 
-    suspend fun detail(code: String): AccountStock = withContext(Dispatchers.IO) {
+    suspend fun detail(code: String): AccountStock {
         require(code.matches(Regex("[0-9A-Z]{6}")))
-        readStock(request("/stocks/" + code)).also { check(it.code == code) }
+        return readStock(request("/stocks/" + code)).also { check(it.code == code) }
     }
 
-    private fun fetch(query: String): List<AccountStock> {
-        val items = request("/stocks?" + query).getJSONArray("items")
-        return List(items.length()) { readStock(items.getJSONObject(it)) }
+    private fun rows(page: JsonObject) = page.getAsJsonArray("items").map { readStock(it.asJsonObject) }
+
+    private fun readStock(item: JsonObject): AccountStock {
+        val quote = item.get("quote")?.takeUnless { it.isJsonNull }?.asJsonObject
+        return AccountStock(item.get("stockCode").asString, item.get("stockName").asString,
+            quote?.get("priceKrw")?.takeUnless { it.isJsonNull }?.asLong,
+            quote?.get("tradingDate")?.takeUnless { it.isJsonNull }?.asString)
     }
 
-    private fun readStock(item: JSONObject): AccountStock {
-        val quote = item.optJSONObject("quote")
-        return AccountStock(item.getString("stockCode"), item.getString("stockName"),
-            quote?.takeUnless { it.isNull("priceKrw") }?.getLong("priceKrw"),
-            quote?.takeUnless { it.isNull("tradingDate") }?.getString("tradingDate"))
-    }
-
-    private fun request(path: String): JSONObject {
-        val connection = URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = 5000
-            connection.readTimeout = 5000
-            check(connection.responseCode == 200)
-            return JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private suspend fun request(path: String) = JsonParser.parseString(readHomeResponse(baseUrl.trimEnd('/') + path)).asJsonObject
+    private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
 }

@@ -1,0 +1,19 @@
+// Supplies only the registered OAuth web client to the isolated Android QA build.
+import groovy.json.JsonSlurper
+
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.androidComponents.finalizeDsl { android ->
+                def configFile = new File(project.providers.gradleProperty('stocktraceQaOAuthConfig').get())
+                def config = new JsonSlurper().parse(configFile)
+                def app = config.client.find {
+                    it.client_info.android_client_info.package_name == 'com.example.stocktrace'
+                }
+                def client = app?.oauth_client?.find { it.client_type == 3 }
+                if (!client) throw new GradleException('The Android app requires a registered web OAuth client')
+                android.defaultConfig.resValue('string', 'default_web_client_id', client.client_id)
+            }
+        }
+    }
+}

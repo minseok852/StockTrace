@@ -6,7 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
@@ -35,7 +35,7 @@ internal fun AccountScreen(
     firebase: FirebaseApp? = remember(activity) {
         FirebaseApp.getApps(activity).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
     },
-    initialTab: String = "관심 종목",
+    onSearch: (() -> Unit)? = null,
     onStock: ((String) -> Unit)? = null,
     // Home and search can supply their own rows and place the same heart beside each stock.
     stockRows: (@Composable (heart: @Composable (String) -> Unit) -> Unit)? = null
@@ -43,13 +43,6 @@ internal fun AccountScreen(
     if (firebase == null) {
         if (stockRows != null) {
             stockRows { code -> AccountHeart(code, false, false) {} }
-            return
-        }
-        if (initialTab == "종목 검색") {
-            val api = remember { AccountStocks(activity.getString(R.string.account_stock_api)) }
-            Column(Modifier.padding(16.dp)) {
-                AccountStockList(api, emptySet(), true, onStock) { code -> AccountHeart(code, false, false) {} }
-            }
             return
         }
         Text("Google 로그인을 사용하려면 Firebase 앱 설정을 연결해 주세요.")
@@ -122,7 +115,6 @@ internal fun AccountScreen(
         return
     }
     val api = remember { AccountStocks(activity.getString(R.string.account_stock_api)) }
-    var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(user?.displayName ?: "마이", style = MaterialTheme.typography.titleLarge)
         user?.email?.let { Text(it) }
@@ -139,23 +131,22 @@ internal fun AccountScreen(
         }
         loginError?.let { Text(it) }
         Row {
-            listOf("관심 종목", "종목 검색").forEach { TextButton(onClick = { tab = it }) { Text(it) } }
+            Text("관심 종목", Modifier.align(Alignment.CenterVertically))
+            onSearch?.let { TextButton(onClick = it) { Text("종목 검색") } }
         }
         session.error?.let { Text(it) }
-        if (user == null && tab == "관심 종목") {
+        if (user == null) {
             Text("로그인하면 관심 종목을 확인할 수 있습니다.")
             return@Column
         }
-        if (user != null && !session.ready) {
+        if (!session.ready) {
             if (!session.readFailed) Text("관심 목록을 불러오는 중입니다.")
             else TextButton(onClick = session::retryWatch) { Text("관심 목록 다시 시도") }
-            if (tab == "관심 종목") {
-                if (codes.isEmpty()) return@Column
-                Text("이 기기에 저장된 관심 목록입니다.")
-            }
+            if (codes.isEmpty()) return@Column
+            Text("이 기기에 저장된 관심 목록입니다.")
         }
-        key(if (tab == "종목 검색") null else user?.uid, tab) {
-            AccountStockList(api, session.codes, tab == "종목 검색", onStock, heart)
+        key(user?.uid) {
+            AccountStockList(api, session.codes, onStock, heart)
         }
     }
 }
@@ -172,41 +163,34 @@ internal fun AccountHeart(code: String, selected: Boolean, enabled: Boolean, onC
 }
 
 @Composable
-private fun AccountStockList(api: AccountStocks, codes: Set<String>, search: Boolean,
+private fun AccountStockList(api: AccountStocks, codes: Set<String>,
                              onStock: ((String) -> Unit)?,
                              heart: @Composable (String) -> Unit) {
-    var query by rememberSaveable { mutableStateOf("") }
-    var submitted by rememberSaveable { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     var rows by remember { mutableStateOf(emptyList<AccountStock>()) }
     var failed by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
-    if (search) {
-        OutlinedTextField(query, { query = it }, label = { Text("기업명 또는 종목코드") })
-        Button(onClick = { submitted = query.trim(); attempt++ }) { Text("검색") }
-    }
-    LaunchedEffect(if (search) null else codes, submitted, attempt) {
-        if (search && submitted == null) return@LaunchedEffect
+    LaunchedEffect(codes, attempt) {
         loading = true
         failed = false
         try {
-            rows = if (search) api.search(submitted.orEmpty()) else api.favorites(codes)
+            rows = api.favorites(codes)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             failed = true
-            rows = if (search) emptyList() else codes.map { AccountStock(it, it, null) }
+            rows = codes.map { AccountStock(it, it, null) }
         } finally {
             loading = false
         }
     }
     if (loading) Text("조회 중")
     if (failed) TextButton(onClick = { attempt++ }) { Text("시세 조회 실패 · 다시 시도") }
-    if (!loading && !failed && rows.isEmpty() && (if (search) submitted != null else codes.isEmpty())) {
-        Text(if (search) "검색 결과가 없습니다." else "등록한 관심 종목이 없습니다.")
+    if (!loading && !failed && rows.isEmpty() && codes.isEmpty()) {
+        Text("등록한 관심 종목이 없습니다.")
     }
     LazyColumn {
-        items(rows.filter { search || it.code in codes }, key = { it.code }) { stock ->
+        items(rows.filter { it.code in codes }, key = { it.code }) { stock ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f).open(onStock?.let { { it(stock.code) } }).heightIn(min = 48.dp)) {
                     Text(stock.name + " " + stock.code)
