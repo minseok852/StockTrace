@@ -200,7 +200,7 @@ class StockDetailTest {
             }, {}, {}) {}
         } }
         val list = compose.onNode(hasScrollToIndexAction())
-        list.performScrollToNode(hasText("공개된 자료에서 이 종목의 보유 신고를 찾지 못했어요."))
+        list.performScrollToNode(hasText("공개된 자료에는 이 종목의 보유 신고가 없어요."))
         compose.onNodeWithText("다시 시도").assertDoesNotExist()
         compose.runOnIdle { section.value = HomeSection(data = unavailable.copy(coverage = "COMPLETE", holderCount = 0)) }
         list.performScrollToNode(hasText("해당 연도에 본인 보유를 신고한 의원이 없어요."))
