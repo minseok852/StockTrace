@@ -13,7 +13,43 @@
 
 홈은 상위 3개 종목의 원화 가격을 오른쪽에 크게 보여 준다. 거래량과 관심 등록 계정 수는 선택한 정렬에 따라 가격 아래에 작게 표시한다. 종목을 누르면 종목 상세로, 공시를 누르면 해당 보고서 상세로 이동한다. 홈·검색·관심·종목 상세에서는 같은 기준 시각의 가격을 사용한다.
 
-종목 상세는 최근 30일 동안의 거래일별 종가를 선 그래프로 표시한다. 가격 옆에는 해당 거래일을 표시한다. 오프라인에서는 저장된 종가와 거래일을 함께 보여주고, 가격이 없으면 ‘시세 미제공’으로 표기한다. 주가와 임원·주요주주의 보고 수량 증감은 각각 원과 공시 수량으로 구분한다.
+종목 상세에서 7일·30일·1년을 선택하고 거래일을 누르면 상단에 그날의 종가가 표시된다. 공시를 누르면 접수일 전후 종가를 볼 수 있다. **거래 더 보기**를 누르면 개별 거래의 날짜·수량·주당 단가가 펼쳐진다. [에뮬레이터 검증 기록과 화면](./docs/qa/detail-period.md)
+
+## Android 에뮬레이터가 오프라인일 때
+
+종목 상세 시연 APK는 기기의 `127.0.0.1:18767`로 접속한다. 아래 명령은 Android Studio의 **Terminal → PowerShell**에서 실행한다.
+
+1. **PC에서 서버를 확인한다.** 다음 명령이 `200`을 반환해야 한다. 연결이 거부되면 시연용 종목·공시 데이터를 사용하는 백엔드를 `PORT=18767`로 먼저 실행한다. [백엔드 실행 방법](./backend/README.md)
+
+   ```powershell
+   (Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:18767/api/v1/stocks/005380').StatusCode
+   ```
+
+2. **에뮬레이터를 다시 시작했다면 포트를 연결한다.** `adb devices -l`에서 Pixel의 상태가 `device`인지 확인한다. 기기 번호가 다르면 `emulator-5554`를 표시된 번호로 바꾼다.
+
+   ```powershell
+   $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+   & $adb devices -l
+   & $adb -s emulator-5554 reverse tcp:18767 tcp:18767
+   & $adb -s emulator-5554 reverse --list
+   ```
+
+   목록에 `tcp:18767 tcp:18767`이 보이면 앱의 **다시 연결**을 누른다.
+
+3. **Android Studio에서 ▶ Run을 누른 뒤라면 앱 주소도 확인한다.** 기본 빌드는 `10.0.2.2:8080`을 사용한다. 2단계의 포트 연결을 유지하고, **종목 상세 작업 트리 루트**(이 PC에서는 `C:\Users\82102\orca\workspaces\StockTrace\home-qa`)에서 보관한 시연 APK를 다시 설치한다. `install -r`은 기존 앱 데이터를 유지한다.
+
+   ```powershell
+   & $adb -s emulator-5554 install -r .\build\detail-period-qa\stocktrace-detail-period-demo.apk
+   ```
+
+   새 체크아웃에 보관 APK가 없으면 같은 루트에서 시연 주소를 지정해 빌드하고 설치한다.
+
+   ```powershell
+   .\gradlew.bat "-PstocktraceApiUrl=http://127.0.0.1:18767/api/v1" :app:assembleDebug
+   & $adb -s emulator-5554 install -r .\app\build\outputs\apk\debug\app-debug.apk
+   ```
+
+앱을 열고 **검색 → 현대차(005380) → 거래 더 보기**까지 눌러 종가와 거래 내역이 표시되는지 확인한다.
 
 ## 데이터와 구현 범위
 

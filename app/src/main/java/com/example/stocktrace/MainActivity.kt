@@ -25,8 +25,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.stocktrace.account.AccountScreen
 import com.example.stocktrace.account.AccountStocks
+import com.example.stocktrace.detail.StockDetailActions
+import com.example.stocktrace.detail.createStockDetailActions
 import com.example.stocktrace.home.data.createHomeActions
 import com.example.stocktrace.home.state.HomeActions
+import com.example.stocktrace.home.state.TradeSide
 import com.example.stocktrace.home.ui.*
 import com.example.stocktrace.search.StockSearchActions
 import com.example.stocktrace.search.StockSearchScreen
@@ -39,13 +42,15 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.LTGRAY)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         val model = ViewModelProvider(this)[HomeViewModel::class.java]
-        setContent { StockTraceTheme { StockTraceApp(this, model.actions, model.search) } }
+        setContent { StockTraceTheme { StockTraceApp(this, model.actions, model.search, model.detail) } }
     }
 }
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
     val actions = createHomeActions(app, viewModelScope).also { it.refresh() }
-    internal val search = createStockSearchActions(AccountStocks(app.getString(R.string.account_stock_api)), viewModelScope)
+    private val stocks = AccountStocks(app.getString(R.string.account_stock_api))
+    internal val search = createStockSearchActions(stocks, viewModelScope)
+    internal val detail = createStockDetailActions(stocks, viewModelScope)
 }
 
 private enum class Route(val label: String, val icon: Int) {
@@ -55,29 +60,41 @@ private enum class Route(val label: String, val icon: Int) {
 }
 
 @Composable
-private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: StockSearchActions) {
+private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: StockSearchActions, detail: StockDetailActions) {
     var route by rememberSaveable { mutableStateOf(Route.HOME) }
     val state by actions.state.collectAsStateWithLifecycle()
     val pages = rememberSaveableStateHolder()
     var searchOrigin by rememberSaveable { mutableStateOf(Route.HOME) }
     var detailCode by rememberSaveable { mutableStateOf<String?>(null) }
-    val detailApi = remember(activity) { AccountStocks(activity.getString(R.string.account_stock_api)) }
+    var detailSide by rememberSaveable { mutableStateOf<TradeSide?>(null) }
+    var detailTo by rememberSaveable { mutableStateOf<String?>(null) }
+    val closeDetail = {
+        detailCode = null
+        detailSide = null
+        detailTo = null
+        detail.close()
+    }
     val enterSearch = {
         searchOrigin = route
         pages.removeState(Route.SEARCH.name)
         if (search.state.value.query.isNotEmpty()) search.setQuery("")
         route = Route.SEARCH
     }
-    val destinations = HomeDestinations(search = enterSearch, stock = { detailCode = it })
+    val destinations = HomeDestinations(search = enterSearch, stock = { detailCode = it },
+        insider = { code, side, to -> detailSide = side; detailTo = to; detailCode = code })
     BackHandler(detailCode != null || route != Route.HOME) {
-        if (detailCode != null) detailCode = null else route = if (route == Route.SEARCH) searchOrigin else Route.HOME
+        if (detailCode != null) closeDetail() else route = if (route == Route.SEARCH) searchOrigin else Route.HOME
     }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
             val code = detailCode
             if (code != null) {
+                LaunchedEffect(code, detailSide, detailTo) { detail.open(code, detailSide, detailTo) }
+                val detailState by detail.state.collectAsStateWithLifecycle()
                 AccountScreen(activity) { heart ->
-                    StockDetail(code, detailApi::detail, actions::onStockDetailOpened, { detailCode = null }, heart)
+                    StockDetail(code, detailState, actions::onStockDetailOpened, closeDetail,
+                        detail::retry, detail::loadMore, detail::openMembers, detail::showChart,
+                        detail::showChartDays, detail::loadReceipt, detail::retryReceipt, heart)
                 }
                 return@Column
             }

@@ -47,6 +47,7 @@ class StockCatalog(val version: String, listings: List<Listing>, closes: List<Da
         rows.associateBy { it.date }.toSortedMap()
     }
     private val dates = closes.mapTo(java.util.TreeSet()) { it.date }
+    internal val earliestTradingDate: String? = dates.firstOrNull()
     val latestTradingDate: LocalDate? = dates.lastOrNull()?.let(LocalDate::parse)
     private val cursors = mutableMapOf<String, SearchPosition>()
     private val tokens = mutableMapOf<SearchPosition, String>()
@@ -68,9 +69,11 @@ class StockCatalog(val version: String, listings: List<Listing>, closes: List<Da
         summary(it, days?.get(days.lastKey()))
     }
 
-    fun chart(code: String, today: LocalDate): StockChart? {
+    fun chart(code: String, today: LocalDate, filedOn: LocalDate? = null, days: Int = 30): StockChart? {
         val stock = detail(code) ?: return null
-        val period = ChartPeriod(today.minusDays(29).toString(), today.toString())
+        val from = filedOn?.minusDays(14) ?: today.minusDays(days - 1L)
+        val to = filedOn?.plusDays(14)?.coerceAtMost(today) ?: today
+        val period = ChartPeriod(from.toString(), to.toString())
         val points = history[code].orEmpty().values.filter { it.date in period.from..period.to }
             .map { PricePoint(it.date, it.priceKrw) }
         return StockChart(code, period, stock.quote.source, if (points.isEmpty()) "UNAVAILABLE" else "AVAILABLE", points)
