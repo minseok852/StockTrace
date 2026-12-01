@@ -25,7 +25,8 @@ internal data class RankedTrade(val receiptNo: String, val rowNo: Int, val filed
     val unitPriceKrw: BigDecimal?, val amountKrw: BigDecimal?)
 internal data class PartyHolding(val partyId: String, val partyName: String, val holderCount: Int?, val shares: Long?)
 internal data class AssemblyHolding(val year: Int?, val referenceDate: String?, val dataMode: String?,
-    val coverage: String, val holderCount: Int?, val shares: Long?, val parties: List<PartyHolding>)
+    val coverage: String, val holderCount: Int?, val shares: Long?, val parties: List<PartyHolding>,
+    val stockNotListed: Boolean = false)
 internal data class StockMember(val memberId: String, val name: String, val partyName: String?)
 
 internal data class StockDetailState(

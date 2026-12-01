@@ -72,7 +72,7 @@ internal class StockDetailRepository(private val api: AccountStocks) {
         } catch (error: StatusException) {
             if (error.status != 404) throw error
             return AssemblyHolding(year, latest.required("referenceDate"), latest.required("dataMode"), "UNAVAILABLE",
-                null, null, emptyList())
+                null, null, emptyList(), stockNotListed = true)
         }
         require(response.required("stockCode") == code && response.get("year").asInt == year)
         return AssemblyHolding(year, response.required("referenceDate"), response.required("dataMode"),

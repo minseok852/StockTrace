@@ -226,8 +226,8 @@ private fun AssemblySummary(holding: AssemblyHolding) {
         style = StockTraceType.supporting, color = StockTraceColors.selectedText)
     if (holding.coverage == "PARTIAL") Note("확인된 자료 기준 · 일부 자료 미확인")
     when {
-        holding.coverage == "UNAVAILABLE" && holding.year != null -> Note("공개된 자료에는 이 종목의 보유 신고가 없어요.")
-        holding.holderCount == null -> Note("해당 연도 보유 자료를 확인할 수 없어요.")
+        holding.stockNotListed -> Note("공개된 자료에는 이 종목의 보유 신고가 없어요.")
+        holding.coverage == "UNAVAILABLE" || holding.holderCount == null -> Note("해당 연도 보유 자료를 확인할 수 없어요.")
         holding.holderCount == 0 && holding.coverage == "COMPLETE" -> Note("해당 연도에 본인 보유를 신고한 의원이 없어요.")
         holding.holderCount == 0 -> Note("확인된 본인 보유 신고가 없어요.")
         else -> {

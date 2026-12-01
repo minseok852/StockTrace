@@ -217,6 +217,31 @@ class StockDetailDataTest {
         }
     }
 
+    @Test fun stockMissingFromReportDiffersFromAnEntirelyUnlinkedReport() {
+        val stockQueries = AtomicInteger()
+        testServer({ path ->
+            when (path) {
+                "/assembly/years" -> 200 to years
+                "/assembly/stocks/$code/parties?year=2026" -> if (stockQueries.getAndIncrement() == 0) {
+                    404 to """{"code":"NOT_FOUND"}"""
+                } else {
+                    200 to """{$metadata,"stockCode":"$code","coverage":"UNAVAILABLE","holderCount":null,"shares":null,"items":[]}"""
+                }
+                else -> 404 to "{}"
+            }
+        }) { actions, _ ->
+            actions.open(code)
+            val missing = actions.state.first { it.assembly.data != null }.assembly.data!!
+            actions.close()
+            actions.open(code)
+            val unlinked = actions.state.first { it.assembly.data != null }.assembly.data!!
+            assertEquals("UNAVAILABLE", unlinked.coverage)
+            assertNull(unlinked.holderCount)
+            assertTrue(missing.stockNotListed)
+            assertFalse(unlinked.stockNotListed)
+        }
+    }
+
     @Test fun rankingUsesPinnedDateAndRejectsCrossStockChartAndWrongSide() {
         val query = "/insider-trades?stockCode=005930&days=30&tradeType=BUY&scope=RANKED_EXECUTIVES&to=2026-11-28&limit=20"
         testServer({ path ->

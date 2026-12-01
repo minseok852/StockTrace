@@ -206,7 +206,7 @@ class StockDetailTest {
 
     @Test fun uncoveredStockAndVerifiedZeroAreSeparateFromRetryableFailure() {
         val unavailable = AssemblyHolding(2026, "2025-12-31", "EXAMPLE", "UNAVAILABLE", null, null, emptyList())
-        val section = mutableStateOf(HomeSection(data = unavailable))
+        val section = mutableStateOf(HomeSection(data = unavailable.copy(stockNotListed = true)))
         var retries = 0
         compose.runOnUiThread { compose.activity.setContent {
             StockDetail("005380", StockDetailState("005380", assembly = section.value), {}, {}, {
@@ -216,6 +216,10 @@ class StockDetailTest {
         } }
         val list = compose.onNode(hasScrollToIndexAction())
         list.performScrollToNode(hasText("공개된 자료에는 이 종목의 보유 신고가 없어요."))
+        compose.onNodeWithText("다시 시도").assertDoesNotExist()
+        compose.runOnIdle { section.value = HomeSection(data = unavailable) }
+        list.performScrollToNode(hasText("해당 연도 보유 자료를 확인할 수 없어요."))
+        compose.onNodeWithText("공개된 자료에는 이 종목의 보유 신고가 없어요.").assertDoesNotExist()
         compose.onNodeWithText("다시 시도").assertDoesNotExist()
         compose.runOnIdle { section.value = HomeSection(data = unavailable.copy(coverage = "COMPLETE", holderCount = 0)) }
         list.performScrollToNode(hasText("해당 연도에 본인 보유를 신고한 의원이 없어요."))
