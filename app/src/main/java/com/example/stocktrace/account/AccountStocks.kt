@@ -5,7 +5,9 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.net.URLEncoder
 
-internal data class AccountStock(val code: String, val name: String, val price: Long?, val tradingDate: String? = null)
+internal data class AccountStock(val code: String, val name: String, val price: Long?, val tradingDate: String? = null,
+    val changeKrw: Long? = null, val changePercent: java.math.BigDecimal? = null, val volumeShares: Long? = null,
+    val quoteKind: String? = null, val source: String? = null, val fetchedAt: String? = null, val asOf: String? = null)
 internal data class StockSearchPage(val total: Int, val items: List<AccountStock>, val nextCursor: String?)
 
 internal class AccountStocks(private val baseUrl: String) {
