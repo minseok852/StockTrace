@@ -15,7 +15,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.example.stocktrace.detail.StockChart
 import com.example.stocktrace.ui.design.*
@@ -37,64 +40,71 @@ internal fun CloseChart(chart: StockChart) {
     val accent = StockTraceColors.text
     Spacer(Modifier.height(6.dp))
     Text("${current.date} · ${current.priceKrw.grouped()}원", style = StockTraceType.actionLabel)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Canvas(Modifier.weight(1f).height(86.dp)
-            .semantics {
-                contentDescription = "거래일별 종가 차트, ${points.size}개 거래일"
-                stateDescription = "${current.date}, ${current.priceKrw.grouped()}원"
-                customActions = buildList {
-                    if (index > 0) add(CustomAccessibilityAction("이전 거래일") { index--; true })
-                    if (index < points.lastIndex) add(CustomAccessibilityAction("다음 거래일") { index++; true })
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Canvas(Modifier.fillMaxWidth().height(86.dp)
+                .semantics {
+                    contentDescription = "거래일별 종가 차트, ${points.size}개 거래일"
+                    stateDescription = "${current.date}, ${current.priceKrw.grouped()}원"
+                    customActions = buildList {
+                        if (index > 0) add(CustomAccessibilityAction("이전 거래일") { index--; true })
+                        if (index < points.lastIndex) add(CustomAccessibilityAction("다음 거래일") { index++; true })
+                    }
+                }.onKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) false
+                    else when (event.key) {
+                        Key.DirectionLeft -> { index = (index - 1).coerceAtLeast(0); true }
+                        Key.DirectionRight -> { index = (index + 1).coerceAtMost(points.lastIndex); true }
+                        else -> false
+                    }
+                }.focusable().pointerInput(points) {
+                    detectTapGestures { tap ->
+                        val inset = 5.dp.toPx()
+                        val fraction = ((tap.x - inset) / (size.width - 2 * inset).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        index = (fraction * points.lastIndex).roundToInt()
+                    }
+                }) {
+                val pad = 5.dp.toPx()
+                val width = (size.width - 2 * pad).coerceAtLeast(0f)
+                val height = size.height - 2 * pad
+                val coordinates = points.mapIndexed { i, point ->
+                    val x = if (points.size == 1) size.width / 2 else pad + width * i / points.lastIndex
+                    val y = if (high == low) size.height / 2 else
+                        pad + height * ((high - point.priceKrw).toDouble() / (high - low)).toFloat()
+                    Offset(x, y)
                 }
-            }.onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) false
-                else when (event.key) {
-                    Key.DirectionLeft -> { index = (index - 1).coerceAtLeast(0); true }
-                    Key.DirectionRight -> { index = (index + 1).coerceAtMost(points.lastIndex); true }
-                    else -> false
+                listOf(pad, size.height / 2, size.height - pad).forEach { y ->
+                    drawLine(StockTraceColors.divider, Offset(pad, y), Offset(pad + width, y), 1.dp.toPx())
                 }
-            }.focusable().pointerInput(points) {
-                detectTapGestures { tap ->
-                    val inset = 5.dp.toPx()
-                    val fraction = ((tap.x - inset) / (size.width - 2 * inset).coerceAtLeast(1f)).coerceIn(0f, 1f)
-                    index = (fraction * points.lastIndex).roundToInt()
+                val line = Path().apply {
+                    moveTo(coordinates.first().x, coordinates.first().y)
+                    coordinates.drop(1).forEach { lineTo(it.x, it.y) }
                 }
-            }) {
-            val pad = 5.dp.toPx()
-            val width = (size.width - 2 * pad).coerceAtLeast(0f)
-            val height = size.height - 2 * pad
-            val coordinates = points.mapIndexed { i, point ->
-                val x = if (points.size == 1) size.width / 2 else pad + width * i / points.lastIndex
-                val y = if (high == low) size.height / 2 else
-                    pad + height * ((high - point.priceKrw).toDouble() / (high - low)).toFloat()
-                Offset(x, y)
+                val fill = Path().apply {
+                    addPath(line)
+                    lineTo(coordinates.last().x, size.height)
+                    lineTo(coordinates.first().x, size.height)
+                    close()
+                }
+                drawPath(fill, Brush.verticalGradient(listOf(accent.copy(alpha = .12f), accent.copy(alpha = .01f))))
+                drawPath(line, accent, style = Stroke(width = 2.dp.toPx()))
+                coordinates.forEach { drawCircle(accent, 1.8.dp.toPx(), it) }
+                drawCircle(StockTraceColors.selectedText, 4.dp.toPx(), coordinates[index])
             }
-            listOf(pad, size.height / 2, size.height - pad).forEach { y ->
-                drawLine(StockTraceColors.divider, Offset(pad, y), Offset(pad + width, y), 1.dp.toPx())
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val measure = rememberTextMeasurer()
+                val labels = listOf(points.first().date, points.last().date).distinct()
+                val required = labels.sumOf { measure.measure(AnnotatedString(it), StockTraceType.supporting).size.width }
+                val short = labels.size > 1 && with(LocalDensity.current) { required.toDp() + 8.dp > maxWidth }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    labels.forEach { Note(if (short) it.substringAfter('-') else it) }
+                }
             }
-            val line = Path().apply {
-                moveTo(coordinates.first().x, coordinates.first().y)
-                coordinates.drop(1).forEach { lineTo(it.x, it.y) }
-            }
-            val fill = Path().apply {
-                addPath(line)
-                lineTo(coordinates.last().x, size.height)
-                lineTo(coordinates.first().x, size.height)
-                close()
-            }
-            drawPath(fill, Brush.verticalGradient(listOf(accent.copy(alpha = .12f), accent.copy(alpha = .01f))))
-            drawPath(line, accent, style = Stroke(width = 2.dp.toPx()))
-            coordinates.forEach { drawCircle(accent, 1.8.dp.toPx(), it) }
-            drawCircle(StockTraceColors.selectedText, 4.dp.toPx(), coordinates[index])
         }
         Column(Modifier.heightIn(min = 86.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Note(high.grouped() + "원")
             if (low != high) Note(low.grouped() + "원")
         }
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Note(points.first().date)
-        if (points.size > 1) Note(points.last().date)
     }
     Note(chart.source)
 }

@@ -84,14 +84,14 @@ internal fun DisclosureCard(item: IssuerDisclosure, selected: Boolean, select: (
     val report = item.report
     Column(Modifier.fillMaxWidth().detailSelection(selected, select).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(listOfNotNull(report.reporterName ?: "보고자 미확인", report.position, if (report.isCorrection) "정정 공시" else null)
-            .joinToString(" · "), style = StockTraceType.stockName)
-        Note("${report.filedOn} 접수")
-        if (selected) Note("접수번호 ${report.receiptNo}")
+        if (item.tradePreview.isEmpty()) Text(report.reporterName ?: "보고자 미확인", style = StockTraceType.stockName)
         item.tradePreview.forEach { row ->
             if (selected) Note("원문 ${row.rowNo}행")
-            TradeLine(row.reason, row.changedOn, row.deltaShares, row.unitPriceKrw)
+            TradeLine(report.reporterName, row.reason, row.changedOn, row.deltaShares, row.unitPriceKrw)
         }
+        Note(listOfNotNull("${report.filedOn} 접수", report.position, if (report.isCorrection) "정정 공시" else null)
+            .joinToString(" · "))
+        if (selected) Note("접수번호 ${report.receiptNo}")
         when (val count = item.tradeRowCount) {
             null -> Note("원문 거래 행 수 미확인")
             0 -> Note("기재된 거래 행이 없어요.")
@@ -104,10 +104,9 @@ internal fun DisclosureCard(item: IssuerDisclosure, selected: Boolean, select: (
 internal fun RankedTradeCard(item: RankedTrade, selected: Boolean, select: () -> Unit) {
     Column(Modifier.fillMaxWidth().detailSelection(selected, select).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(listOfNotNull(item.reporterName ?: "보고자 미확인", item.position).joinToString(" · "), style = StockTraceType.stockName)
-        Note("${item.filedOn} 접수 · 원문 ${item.rowNo}행")
+        TradeLine(item.reporterName, item.reason, item.changedOn, item.deltaShares, item.unitPriceKrw)
+        Note(listOfNotNull("${item.filedOn} 접수", item.position, "원문 ${item.rowNo}행").joinToString(" · "))
         if (selected) Note("접수번호 ${item.receiptNo}")
-        TradeLine(item.reason, item.changedOn, item.deltaShares, item.unitPriceKrw)
         item.amountKrw?.let { Note("거래 금액 ${it.grouped()}원") }
     }
 }
@@ -117,12 +116,23 @@ private fun Modifier.detailSelection(selected: Boolean, select: () -> Unit) = th
     .border(1.dp, if (selected) StockTraceColors.selectedText else StockTraceColors.divider, StockTraceShapes.card)
     .selectable(selected, onClick = select)
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TradeLine(reason: String?, changedOn: String?, shares: Long?, price: BigDecimal?) {
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(reason ?: "거래 사유 미확인", style = StockTraceType.optionLabel)
-        Text(price?.let { "주당 ${it.grouped()}원" } ?: "주당 단가 미확인", style = StockTraceType.actionLabel)
+private fun TradeLine(reporter: String?, reason: String?, changedOn: String?, shares: Long?, price: BigDecimal?) {
+    val label = (reporter ?: "보고자 미확인") + " · " + (reason ?: "거래 사유 미확인")
+    val amount = price?.let { "주당 ${it.grouped()}원" } ?: "주당 단가 미확인"
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val measure = rememberTextMeasurer()
+        val required = measure.measure(AnnotatedString(label), StockTraceType.optionLabel).size.width +
+            measure.measure(AnnotatedString(amount), StockTraceType.stockName).size.width
+        if (with(LocalDensity.current) { required.toDp() + 8.dp <= maxWidth }) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = StockTraceType.optionLabel)
+                Text(amount, style = StockTraceType.stockName)
+            }
+        } else Column {
+            Text(label, style = StockTraceType.optionLabel)
+            Text(amount, style = StockTraceType.stockName)
+        }
     }
     Note(listOf(shares?.let { it.withSign() + "주" } ?: "거래 수량 미확인",
         changedOn?.let { "변동일 $it" } ?: "변동일 미확인").joinToString(" · "))

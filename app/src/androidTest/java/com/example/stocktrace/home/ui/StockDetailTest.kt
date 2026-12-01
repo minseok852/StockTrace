@@ -3,6 +3,11 @@ package com.example.stocktrace.home.ui
 import androidx.activity.compose.setContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -12,6 +17,7 @@ import com.example.stocktrace.account.AccountStock
 import com.example.stocktrace.detail.*
 import com.example.stocktrace.home.state.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -44,10 +50,25 @@ class StockDetailTest {
             listOf(ClosePoint("2026-11-20", 1250), ClosePoint("2026-11-23", 1250)))
         compose.runOnUiThread { compose.activity.setContent { CloseChart(history) } }
         val chart = compose.onNodeWithContentDescription("거래일별 종가 차트, 2개 거래일")
+        val endDate = compose.onNodeWithText("2026-11-23").getUnclippedBoundsInRoot()
+        assertTrue(endDate.right <= chart.getUnclippedBoundsInRoot().right)
         chart.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2026-11-23, 1,250원"))
         val previous = chart.fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == "이전 거래일" }
         compose.runOnIdle { previous.action() }
         chart.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2026-11-20, 1,250원"))
+    }
+
+    @Test fun wideReportCardAlignsUnitPriceWithItsTrailingInset() {
+        val report = RecentDisclosure("receipt", "2026-11-25", "005930", "검증 기업", "보고자", "임원", false, 1200, "INCREASE")
+        val row = TradePreview(1, "장내매수", "2026-11-23", 1200, 230000.toBigDecimal())
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                Box(Modifier.width(379.dp).testTag("card")) { DisclosureCard(IssuerDisclosure(report, listOf(row), 1), false) {} }
+            }
+        }
+        val edge = compose.onNodeWithTag("card").getUnclippedBoundsInRoot().right
+        val price = compose.onNodeWithText("주당 230,000원", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(12f, (edge - price.right).value, 1f)
     }
 
     @Test fun missingQuoteLeavesExampleHoldingsAndTheirMembersAccessible() {
