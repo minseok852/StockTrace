@@ -1,6 +1,7 @@
 package com.example.stocktrace.detail
 
 import com.example.stocktrace.account.AccountStocks
+import com.example.stocktrace.home.data.StatusException
 import com.example.stocktrace.home.data.disclosureRow
 import com.example.stocktrace.home.state.TradeSide
 import com.example.stocktrace.api.*
@@ -9,8 +10,9 @@ import java.net.URLEncoder
 internal class StockDetailRepository(private val api: AccountStocks) {
     suspend fun quote(code: String) = api.detail(code)
 
-    suspend fun chart(code: String, filedOn: String?): StockChart {
-        val response = api.request("/stocks/$code/chart" + (filedOn?.let { "?filedOn=" + URLEncoder.encode(it, "UTF-8") } ?: ""))
+    suspend fun chart(code: String, filedOn: String?, days: Int): StockChart {
+        val query = filedOn?.let { "filedOn=" + URLEncoder.encode(it, "UTF-8") } ?: "days=$days"
+        val response = api.request("/stocks/$code/chart?$query")
         require(response.required("stockCode") == code)
         val period = response.getAsJsonObject("period")
         val points = response.getAsJsonArray("points").map {
@@ -49,10 +51,29 @@ internal class StockDetailRepository(private val api: AccountStocks) {
         return DetailPage(items, response.text("nextCursor"), from = period.required("from"), to = to)
     }
 
+    suspend fun receipt(receiptNo: String): ReceiptTransactions {
+        require(receiptNo.matches(Regex("[0-9]{14}")))
+        val response = api.request("/disclosures/$receiptNo")
+        require(response.required("receiptNo") == receiptNo)
+        val rows = response.optional("transactions")?.asJsonArray?.map {
+            val row = it.asJsonObject
+            ReceiptTrade(requireNotNull(row.int("rowNo")), row.text("changedOn"), row.text("securityType"),
+                row.text("reason"), row.long("deltaShares"), row.number("unitPriceKrw"))
+        }
+        return ReceiptTransactions(receiptNo, rows)
+    }
+
     suspend fun assembly(code: String): AssemblyHolding {
-        val year = api.request("/assembly/years").rows().firstOrNull()?.get("year")?.asInt
+        val latest = api.request("/assembly/years").rows().firstOrNull()
             ?: return AssemblyHolding(null, null, null, "UNAVAILABLE", null, null, emptyList())
-        val response = api.request("/assembly/stocks/$code/parties?year=$year")
+        val year = requireNotNull(latest.int("year"))
+        val response = try {
+            api.request("/assembly/stocks/$code/parties?year=$year")
+        } catch (error: StatusException) {
+            if (error.status != 404) throw error
+            return AssemblyHolding(year, latest.required("referenceDate"), latest.required("dataMode"), "UNAVAILABLE",
+                null, null, emptyList())
+        }
         require(response.required("stockCode") == code && response.get("year").asInt == year)
         return AssemblyHolding(year, response.required("referenceDate"), response.required("dataMode"),
             response.required("coverage"), response.int("holderCount"), response.long("shares"),

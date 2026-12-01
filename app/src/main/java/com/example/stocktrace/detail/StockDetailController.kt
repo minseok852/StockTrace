@@ -24,6 +24,7 @@ private class StockDetailController(private val api: StockDetailRepository, priv
         get() = mutable.value
         set(value) { mutable.value = value }
     private val jobs = mutableMapOf<DetailArea, Job>()
+    private val receiptJobs = mutableMapOf<String, Job>()
 
     override fun open(code: String, side: TradeSide?, to: String?) {
         require(code.matches(Regex("[0-9A-Z]{6}")))
@@ -47,14 +48,43 @@ private class StockDetailController(private val api: StockDetailRepository, priv
     override fun close() {
         jobs.values.forEach { it.cancel() }
         jobs.clear()
+        receiptJobs.values.forEach { it.cancel() }
+        receiptJobs.clear()
         current = StockDetailState()
     }
 
     override fun showChart(filedOn: String?) {
-        if (current.code == null || current.chartFiledOn == filedOn) return
+        selectChart(current.chartDays, filedOn)
+    }
+
+    override fun showChartDays(days: Int) {
+        require(days in setOf(7, 30, 365))
+        selectChart(days, null)
+    }
+
+    private fun selectChart(days: Int, filedOn: String?) {
+        if (current.code == null || (current.chartDays == days && current.chartFiledOn == filedOn)) return
         jobs.remove(DetailArea.CHART)?.cancel()
-        current = current.copy(chartFiledOn = filedOn, chart = HomeSection())
+        current = current.copy(chartFiledOn = filedOn, chartDays = days, chart = HomeSection())
         retry(DetailArea.CHART)
+    }
+
+    override fun loadReceipt(receiptNo: String) {
+        if (receiptNo in current.receipts) return
+        requestReceipt(receiptNo)
+    }
+
+    override fun retryReceipt(receiptNo: String) {
+        if (current.receipts[receiptNo]?.failure != null) requestReceipt(receiptNo)
+    }
+
+    private fun requestReceipt(receiptNo: String) {
+        val issuerReport = current.disclosures.data?.items.orEmpty().any { it.report.receiptNo == receiptNo }
+        val rankedTrade = current.trades.data?.items.orEmpty().any { it.receiptNo == receiptNo }
+        if (!issuerReport && !rankedTrade) return
+        receiptJobs[receiptNo] = launchLoad(HomeSection(), { api.receipt(receiptNo) }) { section ->
+            current = current.copy(receipts = current.receipts + (receiptNo to section))
+        }
     }
 
     override fun openMembers() {
@@ -92,7 +122,8 @@ private class StockDetailController(private val api: StockDetailRepository, priv
             DetailArea.QUOTE -> load(area, current.quote, { api.quote(code) }) { current = current.copy(quote = it) }
             DetailArea.CHART -> {
                 val filedOn = current.chartFiledOn
-                load(area, current.chart, { api.chart(code, filedOn) }) { current = current.copy(chart = it) }
+                val days = current.chartDays
+                load(area, current.chart, { api.chart(code, filedOn, days) }) { current = current.copy(chart = it) }
             }
             DetailArea.DISCLOSURES -> if (current.side == null) {
                 page(area, current.disclosures, cursor, { api.disclosures(code, cursor) }) { current = current.copy(disclosures = it) }
@@ -110,7 +141,7 @@ private class StockDetailController(private val api: StockDetailRepository, priv
                 current = current.copy(assembly = it)
             }
             DetailArea.MEMBERS -> {
-                val holding = current.assembly.data?.takeIf { it.year != null } ?: return
+                val holding = current.assembly.data?.takeIf { it.year != null && it.coverage != "UNAVAILABLE" } ?: return
                 page(area, current.members, cursor, { api.members(code, holding, cursor) }) { current = current.copy(members = it) }
             }
         }
@@ -129,8 +160,12 @@ private class StockDetailController(private val api: StockDetailRepository, priv
     }
 
     private fun <T> load(area: DetailArea, previous: HomeSection<T>, request: suspend () -> T, publish: (HomeSection<T>) -> Unit) {
+        jobs[area] = launchLoad(previous, request, publish)
+    }
+
+    private fun <T> launchLoad(previous: HomeSection<T>, request: suspend () -> T, publish: (HomeSection<T>) -> Unit): Job {
         publish(previous.copy(loading = true, failure = null))
-        jobs[area] = scope.launch {
+        return scope.launch {
             try {
                 val result = request()
                 ensureActive()

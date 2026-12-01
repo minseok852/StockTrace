@@ -55,8 +55,8 @@ class StockDetailDataTest {
 
     @Test fun chartTracksSelectedFilingAndReturnsToRecentCloses() {
         val failureCount = AtomicInteger()
-        val path = "/stocks/$code/chart"
-        val selected = "$path?filedOn=2026-09-21"
+        val path = "/stocks/$code/chart?days=7"
+        val selected = "/stocks/$code/chart?filedOn=2026-09-21"
         testServer({ url ->
             when {
                 url == selected && failureCount.getAndIncrement() == 0 -> 503 to "{}"
@@ -79,12 +79,101 @@ class StockDetailDataTest {
         }
     }
 
+    @Test fun chartPeriodSwitchCancelsPreviousAndRestoresSelectedRangeAfterFiling() {
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        testServer({ path ->
+            if (path.endsWith("days=30")) { entered.complete(Unit); release.await(4, TimeUnit.SECONDS) }
+            if (path.startsWith("/stocks/$code/chart?")) 200 to """{"stockCode":"005930","period":$period,
+                "source":"$path","status":"AVAILABLE","points":[{"date":"2026-11-27","priceKrw":120}]}"""
+            else 404 to "{}"
+        }) { actions, requests ->
+            try {
+                actions.open(code)
+                actions.state.first { it.chart.data != null }
+                actions.showChartDays(30)
+                entered.await()
+                actions.showChartDays(365)
+                actions.showChartDays(365)
+                release.countDown()
+                val annual = actions.state.first { it.chart.data?.source?.endsWith("days=365") == true }
+                assertEquals(365, annual.chartDays)
+                assertTrue(annual.chart.data!!.points.none { it.date == annual.chart.data.to })
+                actions.showChart("2026-11-27")
+                actions.state.first { it.chart.data?.source?.contains("filedOn") == true }
+                actions.showChart(null)
+                actions.state.first { it.chart.data?.source?.endsWith("days=365") == true }
+                assertEquals(2, requests.count { it.endsWith("days=365") })
+            } finally { release.countDown() }
+        }
+    }
+
+    @Test fun receiptRowsDeduplicateRetryAndPreserveMissingVersusEmpty() {
+        val ids = listOf("20261127000001", "20261127000002", "20261127000003")
+        val list = ids.joinToString(",") { report.replace(ids.first(), it) }
+        val attempts = AtomicInteger()
+        testServer({ path ->
+            when (path) {
+                "/disclosures?stockCode=$code&limit=20" -> 200 to """{"counts":{"total":3},"items":[$list]}"""
+                "/disclosures/${ids[0]}" -> if (attempts.incrementAndGet() == 1) 503 to "{}" else 200 to
+                    """{"receiptNo":"${ids[0]}","transactions":[{"rowNo":1,"changedOn":"2026-11-16","securityType":"우선주",
+                    "reason":"장내매도","deltaShares":-2,"unitPriceKrw":1299.50},{"rowNo":2,"unitPriceKrw":null}]}"""
+                "/disclosures/${ids[1]}" -> 200 to """{"receiptNo":"${ids[1]}","transactions":[]}"""
+                "/disclosures/${ids[2]}" -> 200 to """{"receiptNo":"${ids[2]}","transactions":null}"""
+                else -> 404 to "{}"
+            }
+        }) { actions, requests ->
+            actions.open(code)
+            actions.state.first { it.disclosures.data != null }
+            actions.loadReceipt("19990101000001")
+            ids.forEach { actions.loadReceipt(it); actions.loadReceipt(it) }
+            actions.state.first { it.receipts[ids[0]]?.failure?.httpStatus == 503 && ids.drop(1).all { id -> it.receipts[id]?.data != null } }
+            actions.loadReceipt(ids[0])
+            assertEquals(1, attempts.get())
+            actions.retryReceipt(ids[0])
+            actions.retryReceipt(ids[0])
+            val result = actions.state.first { it.receipts[ids[0]]?.data != null }.receipts
+            val rows = result.getValue(ids[0]).data!!.rows!!
+            assertEquals(ReceiptTrade(1,"2026-11-16","우선주","장내매도",-2L,"1299.50".toBigDecimal()), rows.first())
+            assertNull(rows.last().unitPriceKrw)
+            assertEquals(emptyList<ReceiptTrade>(), result.getValue(ids[1]).data!!.rows)
+            assertNull(result.getValue(ids[2]).data!!.rows)
+            actions.loadReceipt(ids[0])
+            assertEquals(2, attempts.get())
+            assertEquals(4, requests.count { it.startsWith("/disclosures/") })
+            actions.open("000660")
+            assertTrue(actions.state.value.receipts.isEmpty())
+        }
+    }
+
+    @Test fun assemblyErrorsCanBeRetriedAndConfirmedZeroRemainsZero() {
+        val yearAttempts = AtomicInteger()
+        val stockAttempts = AtomicInteger()
+        testServer({ path ->
+            when (path) {
+                "/assembly/years" -> if (yearAttempts.incrementAndGet() == 1) 404 to "{}" else 200 to years
+                "/assembly/stocks/$code/parties?year=2026" -> if (stockAttempts.incrementAndGet() == 1) 503 to "{}" else
+                    200 to """{$metadata,"stockCode":"$code","coverage":"COMPLETE","holderCount":0,"shares":0,"items":[]}"""
+                else -> 404 to "{}"
+            }
+        }) { actions, _ ->
+            actions.open(code)
+            actions.state.first { it.assembly.failure?.httpStatus == 404 }
+            actions.retry(DetailArea.ASSEMBLY)
+            actions.state.first { it.assembly.failure?.httpStatus == 503 }
+            actions.retry(DetailArea.ASSEMBLY)
+            val verified = actions.state.first { it.assembly.data != null }.assembly.data!!
+            assertEquals("COMPLETE", verified.coverage)
+            assertEquals(0, verified.holderCount)
+        }
+    }
+
     @Test fun independentQuoteIssuerReportsAndPartialAssemblyWithOnDemandMembers() {
         val attempts = AtomicInteger()
         testServer({ path ->
             when (path) {
                 "/stocks/$code" -> 200 to company
-                "/stocks/$code/chart" -> 503 to """{"code":"SERVICE_UNAVAILABLE"}"""
+                "/stocks/$code/chart?days=7" -> 503 to """{"code":"SERVICE_UNAVAILABLE"}"""
                 "/disclosures?stockCode=$code&limit=20" -> 200 to """{"counts":{"total":2},"items":[$report],"nextCursor":"p+/="}"""
                 "/disclosures?stockCode=$code&limit=20&cursor=p%2B%2F%3D" ->
                     if (attempts.incrementAndGet() == 1) 503 to "{}"
@@ -133,17 +222,21 @@ class StockDetailDataTest {
         testServer({ path ->
             when (path) {
                 "/stocks/$code" -> 200 to company
-                "/stocks/$code/chart" -> 200 to """{"stockCode":"000660","period":$period,"source":"s","status":"AVAILABLE","points":[]}"""
+                "/stocks/$code/chart?days=7" -> 200 to """{"stockCode":"000660","period":$period,"source":"s","status":"AVAILABLE","points":[]}"""
                 query -> 200 to """{"period":$period,"items":[{"stockCode":"005930","tradeType":"SELL","reason":"장내매도"}],"nextCursor":null}"""
                 "/assembly/years" -> 200 to years
                 else -> 404 to """{"code":"NOT_FOUND"}"""
             }
         }) { actions, requests ->
             actions.open(code, TradeSide.BUY, "2026-11-28")
-            val state = actions.state.first { it.chart.failure != null && it.trades.failure != null && it.assembly.failure != null }
+            val state = actions.state.first { it.chart.failure != null && it.trades.failure != null && it.assembly.data != null }
             assertEquals("INVALID_RESPONSE",state.chart.failure!!.code)
             assertEquals("INVALID_RESPONSE",state.trades.failure!!.code)
-            assertEquals(404,state.assembly.failure!!.httpStatus)
+            assertNull(state.assembly.failure)
+            assertEquals("UNAVAILABLE",state.assembly.data!!.coverage)
+            assertEquals("2025-12-31",state.assembly.data.referenceDate)
+            assertEquals("EXAMPLE",state.assembly.data.dataMode)
+            assertEquals(2026,state.assembly.data.year)
             assertNull(state.assembly.data?.holderCount)
             assertTrue(query in requests)
             assertFalse(requests.any { it.startsWith("/disclosures") })
@@ -157,7 +250,7 @@ class StockDetailDataTest {
             when (path) {
                 "/stocks/005930" -> { entered.complete(Unit); release.await(4,TimeUnit.SECONDS); 200 to company }
                 "/stocks/000660" -> 200 to """{"stockCode":"000660","stockName":"SK하이닉스","quote":{"kind":"UNAVAILABLE","priceKrw":null}}"""
-                "/stocks/000660/chart" -> 200 to """{"stockCode":"000660","period":$period,"status":"UNAVAILABLE","source":"s","points":[]}"""
+                "/stocks/000660/chart?days=7" -> 200 to """{"stockCode":"000660","period":$period,"status":"UNAVAILABLE","source":"s","points":[]}"""
                 "/disclosures?stockCode=000660&limit=20" -> 200 to """{"counts":{"total":0},"items":[],"nextCursor":null}"""
                 "/assembly/years" -> 200 to """{"items":[]}"""
                 else -> 503 to "{}"
@@ -184,7 +277,7 @@ class StockDetailDataTest {
         testServer({ path ->
             when {
                 path == "/stocks/$code" -> 200 to company
-                path == "/stocks/$code/chart" -> 200 to """{"stockCode":"005930","period":$period,"source":"s","status":"UNAVAILABLE","points":[]}"""
+                path == "/stocks/$code/chart?days=7" -> 200 to """{"stockCode":"005930","period":$period,"source":"s","status":"UNAVAILABLE","points":[]}"""
                 path == "/assembly/years" -> 200 to """{"items":[]}"""
                 path.startsWith("/insider-trades?") -> 200 to """{"period":$period,"items":[],"nextCursor":null}"""
                 else -> 400 to "{}"
@@ -195,7 +288,7 @@ class StockDetailDataTest {
             actions.open(code, TradeSide.SELL, end)
             actions.state.first { it.side == TradeSide.SELL && it.trades.data != null }
             assertEquals(1,requests.count { it == "/stocks/$code" })
-            assertEquals(1,requests.count { it == "/stocks/$code/chart" })
+            assertEquals(1,requests.count { it == "/stocks/$code/chart?days=7" })
             assertEquals(1,requests.count { it == "/assembly/years" })
         }
     }
