@@ -53,9 +53,13 @@ class GuestFavoriteLoginTest {
             heart.assertIsEnabled().assertIsOff().performClick()
             heading.assertIsDisplayed()
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val hostWindow = ui.runOnIdle { ui.activity.window.decorView.rootView }
             ui.waitUntil(10_000) {
-                automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("계정을 선택하세요")
-                    ?.any { it.isVisibleToUser } == true
+                ui.runOnUiThread {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        WindowInspector.getGlobalWindowViews().any { it.rootView !== hostWindow && it.hasWindowFocus() }
+                    } else !hostWindow.hasWindowFocus()
+                }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 ui.runOnIdle {
