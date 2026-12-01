@@ -28,6 +28,9 @@ import com.example.stocktrace.account.AccountStocks
 import com.example.stocktrace.home.data.createHomeActions
 import com.example.stocktrace.home.state.HomeActions
 import com.example.stocktrace.home.ui.*
+import com.example.stocktrace.search.StockSearchActions
+import com.example.stocktrace.search.StockSearchScreen
+import com.example.stocktrace.search.createStockSearchActions
 import com.example.stocktrace.ui.design.*
 
 class MainActivity : ComponentActivity() {
@@ -35,13 +38,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.LTGRAY)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
-        val actions = ViewModelProvider(this)[HomeViewModel::class.java].actions
-        setContent { StockTraceTheme { StockTraceApp(this, actions) } }
+        val model = ViewModelProvider(this)[HomeViewModel::class.java]
+        setContent { StockTraceTheme { StockTraceApp(this, model.actions, model.search) } }
     }
 }
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
     val actions = createHomeActions(app, viewModelScope).also { it.refresh() }
+    internal val search = createStockSearchActions(AccountStocks(app.getString(R.string.account_stock_api)), viewModelScope)
 }
 
 private enum class Route(val label: String, val icon: Int) {
@@ -51,15 +55,22 @@ private enum class Route(val label: String, val icon: Int) {
 }
 
 @Composable
-private fun StockTraceApp(activity: MainActivity, actions: HomeActions) {
+private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: StockSearchActions) {
     var route by rememberSaveable { mutableStateOf(Route.HOME) }
     val state by actions.state.collectAsStateWithLifecycle()
     val pages = rememberSaveableStateHolder()
+    var searchOrigin by rememberSaveable { mutableStateOf(Route.HOME) }
     var detailCode by rememberSaveable { mutableStateOf<String?>(null) }
     val detailApi = remember(activity) { AccountStocks(activity.getString(R.string.account_stock_api)) }
-    val destinations = HomeDestinations(search = { route = Route.SEARCH }, stock = { detailCode = it })
+    val enterSearch = {
+        searchOrigin = route
+        pages.removeState(Route.SEARCH.name)
+        if (search.state.value.query.isNotEmpty()) search.setQuery("")
+        route = Route.SEARCH
+    }
+    val destinations = HomeDestinations(search = enterSearch, stock = { detailCode = it })
     BackHandler(detailCode != null || route != Route.HOME) {
-        if (detailCode != null) detailCode = null else route = Route.HOME
+        if (detailCode != null) detailCode = null else route = if (route == Route.SEARCH) searchOrigin else Route.HOME
     }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
@@ -74,8 +85,18 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions) {
                 pages.SaveableStateProvider(route.name) {
                     when (route) {
                         Route.HOME -> AccountScreen(activity) { heart -> HomeScreen(state, actions, destinations, heart) }
-                        Route.SEARCH -> AccountScreen(activity, initialTab = "종목 검색", onStock = destinations.stock)
-                        Route.MY, Route.FAVORITES -> AccountScreen(activity, onStock = destinations.stock)
+                        Route.SEARCH -> AccountScreen(activity) { heart ->
+                            LaunchedEffect(search) { search.start() }
+                            val results by search.state.collectAsStateWithLifecycle()
+                            val disclosures = state.disclosures
+                            val recent = remember(disclosures) {
+                                if (disclosures.failure != null) emptyList()
+                                else disclosures.data.orEmpty().distinctBy { it.stockCode ?: it.companyName }
+                            }
+                            StockSearchScreen(results, search::setQuery, search::loadMore, search::retry,
+                                { detailCode = it }, recent, heart)
+                        }
+                        Route.MY, Route.FAVORITES -> AccountScreen(activity, onSearch = enterSearch, onStock = destinations.stock)
                         Route.TRACKING -> Unit
                     }
                 }
@@ -83,7 +104,7 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions) {
             Row(Modifier.fillMaxWidth().heightIn(min = StockTraceLayout.bottomBarHeight).selectableGroup(),
                 verticalAlignment = Alignment.CenterVertically) {
                 listOf(Route.HOME, Route.TRACKING, Route.FAVORITES, Route.MY).forEach { tab ->
-                    val selected = route == tab
+                    val selected = (if (route == Route.SEARCH) searchOrigin else route) == tab
                     Column(Modifier.weight(1f).selectable(selected, role = Role.Tab,
                         enabled = tab != Route.TRACKING || destinations.tracking != null) {
                         if (tab == Route.TRACKING) destinations.tracking?.invoke()
