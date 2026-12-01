@@ -2,6 +2,8 @@ package com.example.stocktrace.search
 
 import android.graphics.Bitmap
 import android.view.WindowInsets
+import androidx.activity.compose.setContent
+import androidx.compose.material3.Surface
 import androidx.compose.ui.test.*
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
@@ -12,6 +14,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.stocktrace.MainActivity
 import com.example.stocktrace.R
+import com.example.stocktrace.account.AccountScreen
+import com.example.stocktrace.account.AccountStocks
 import com.example.stocktrace.account.FavoriteStore
 import com.example.stocktrace.account.FavoritesSession
 import com.example.stocktrace.account.FirestoreFavorites
@@ -22,6 +26,11 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
+import com.example.stocktrace.ui.design.StockTraceColors
+import com.example.stocktrace.ui.design.StockTraceTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -359,8 +368,33 @@ class StockSearchLauncherQaTest {
             awaitText(preferredPrice("000660"))
             val heart = ui.onNodeWithContentDescription("000660 관심 등록")
             val before = firestoreRuleEvaluations()
-            heart.assertIsOff().performClick()
             val automation = instrumentation.uiAutomation
+            val continueLabel = "Google 계정으로 계속하기"
+            fun openSheet() {
+                heart.assertIsEnabled().assertIsOff().performClick()
+                awaitText("계정을 선택하세요")
+                ui.onNodeWithText("StockTrace에 사용할 Google 계정").assertIsDisplayed()
+                ui.onNodeWithText(continueLabel).assertIsEnabled()
+                check(automation.rootInActiveWindow?.packageName == context.packageName)
+            }
+            fun assertReturned() {
+                ui.waitUntil(10000) { ui.onAllNodesWithText(continueLabel).fetchSemanticsNodes().isEmpty() }
+                input.assertTextContains("000660")
+                awaitText("SK하이닉스")
+                heart.assertIsEnabled().assertIsOff()
+                ui.onNodeWithText("기업 상세").assertDoesNotExist()
+                check(auth.currentUser == null)
+                assertEquals(before, firestoreRuleEvaluations())
+            }
+            openSheet()
+            shot("login-sheet")
+            ui.onNodeWithText("취소").performClick()
+            assertReturned()
+            openSheet()
+            check(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+            assertReturned()
+            openSheet()
+            ui.onNodeWithText(continueLabel).performClick()
             val titleBounds = android.graphics.Rect()
             val height = context.resources.displayMetrics.heightPixels
             var pickerImage: Bitmap? = null
@@ -392,7 +426,11 @@ class StockSearchLauncherQaTest {
             File(context.filesDir, "search-google-picker.png").outputStream().use {
                 checkNotNull(pickerImage).compress(Bitmap.CompressFormat.PNG, 100, it)
             }
-            automation.executeShellCommand("input tap ${titleBounds.centerX()} ${titleBounds.top / 3}").close()
+            if (InstrumentationRegistry.getArguments().getString("dismissGoogle") == "back") {
+                check(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+            } else {
+                automation.executeShellCommand("input tap ${titleBounds.centerX()} ${titleBounds.top / 3}").close()
+            }
             var nextBack = android.os.SystemClock.elapsedRealtime() + 5000
             ui.waitUntil(40000) {
                 val front = automation.rootInActiveWindow?.packageName?.toString()
@@ -404,12 +442,7 @@ class StockSearchLauncherQaTest {
                 front == context.packageName
             }
             ui.waitUntil(10000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
-            input.assertTextContains("000660")
-            awaitText("SK하이닉스")
-            heart.assertIsEnabled().assertIsOff()
-            ui.onNodeWithText("기업 상세").assertDoesNotExist()
-            check(auth.currentUser == null)
-            assertEquals(before, firestoreRuleEvaluations())
+            assertReturned()
             shot("google-canceled")
         }
     }
@@ -461,6 +494,86 @@ class StockSearchLauncherQaTest {
         }
     }
 
+    @Test fun signedOutHomeHeartReturnsToItsRankingRowAfterSheetCancel() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("searchQa") == "homeSheet")
+        val (auth, _) = isolatedFirebase()
+        auth.signOut()
+        val base = context.getString(R.string.account_stock_api)
+        val first = URL("$base/stocks/rankings?sort=VOLUME&limit=3").openStream().bufferedReader().use {
+            JSONObject(it.readText()).getJSONArray("items").getJSONObject(0).getJSONObject("stock")
+        }
+        val code = first.getString("stockCode")
+        val intent = requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+        ActivityScenario.launch<MainActivity>(intent).use {
+            awaitText("기업명 또는 종목코드 검색")
+            val target = hasContentDescription("$code 관심 등록")
+            ui.waitUntil(20000) {
+                runCatching { ui.onNode(hasScrollToIndexAction()).performScrollToNode(target) }.isSuccess
+            }
+            val heart = ui.onAllNodes(target).onFirst()
+            heart.assertIsOff().performClick()
+            awaitText("계정을 선택하세요")
+            ui.onNodeWithText("취소").performClick()
+            heart.assertIsDisplayed().assertIsOff()
+            ui.onNodeWithText("기업 상세").assertDoesNotExist()
+        }
+    }
+
+    @Test fun sheetContinuationSignsIntoIsolatedFirebaseAndSavesOnlyTheTappedStock() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("searchQa") == "provider")
+        val (auth, db) = isolatedFirebase()
+        auth.signOut()
+        val api = AccountStocks(context.getString(R.string.account_stock_api))
+        val stocks = runBlocking { api.favorites(linkedSetOf("005380", "005930")) }
+        val results = StockSearchState(items = stocks, total = stocks.size)
+        var providerCalls = 0
+        try {
+            launchSearch("provider") { activity ->
+                activity.onActivity { host ->
+                    host.setContent {
+                        StockTraceTheme {
+                            Surface(color = StockTraceColors.page) {
+                                AccountScreen(host, chooseGoogleAccount = { _, firebaseAuth ->
+                                    providerCalls++
+                                    withContext(Dispatchers.IO) {
+                                        val login = firebaseAuth.createUserWithEmailAndPassword(
+                                            "${UUID.randomUUID()}@example.test", UUID.randomUUID().toString())
+                                        Tasks.await(login, 45, TimeUnit.SECONDS).user!!.uid
+                                    }
+                                }) { heart ->
+                                    StockSearchScreen(results, {}, {}, {}, { error("The heart opened a detail page") }, heart = heart)
+                                }
+                            }
+                        }
+                    }
+                }
+                favoriteHeart("005380", false).performClick()
+                awaitText("계정을 선택하세요")
+                assertEquals(0, providerCalls)
+                ui.onNodeWithText("Google 계정으로 계속하기").performClick()
+                favoriteHeart("005380", true)
+                favoriteHeart("005930", false)
+                ui.onNodeWithText("계정을 선택하세요").assertDoesNotExist()
+                assertEquals(1, providerCalls)
+                val saved = db.collection("users").document(auth.currentUser!!.uid).collection("favorites")
+                val docs = Tasks.await(saved.get(Source.SERVER), 15, TimeUnit.SECONDS).documents
+                assertEquals(listOf("005380"), docs.map { it.id })
+                assertEquals("005380", docs.single().getString("stockCode"))
+                val createdAt = requireNotNull(docs.single().getTimestamp("createdAt"))
+                activity.recreate()
+                awaitText("기업명 또는 종목코드 검색")
+                favoriteTab()
+                awaitText("현대차 005380")
+                favoriteHeart("005380", true)
+                val reread = Tasks.await(saved.get(Source.SERVER), 15, TimeUnit.SECONDS).documents.single()
+                assertEquals(createdAt, reread.getTimestamp("createdAt"))
+                shot("sheet-success")
+            }
+        } finally {
+            auth.signOut()
+        }
+    }
+
     @Test fun threeLiveStocksSyncHeartsWithIsolatedAccount() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("searchQa") == "hearts")
         val (auth, db) = isolatedFirebase()
@@ -484,6 +597,7 @@ class StockSearchLauncherQaTest {
                     shot("empty-$code")
                     emptyHeart.performClick()
                     favoriteHeart(code, true)
+                    ui.onNodeWithText("계정을 선택하세요").assertDoesNotExist()
                     ui.onNodeWithText("기업 상세").assertDoesNotExist()
                     shot("heart-$code")
                     expected += code
@@ -501,6 +615,7 @@ class StockSearchLauncherQaTest {
                 awaitText("현대차")
                 favoriteHeart("005380", true).performClick()
                 favoriteHeart("005380", false)
+                ui.onNodeWithText("계정을 선택하세요").assertDoesNotExist()
                 shot("heart-removed")
                 expected -= "005380"
                 assertEquals(expected, storedCodes())

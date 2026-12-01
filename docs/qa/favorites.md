@@ -1,8 +1,26 @@
 # 관심 종목 Android QA
 
-2026년 12월 1일에 `feature-favorites-qa`에서 확인했다. 기준은 `origin/main 6b7f82a`, 계정·시세 계약은 `f05bdf3`, 첫 화면 통합은 `5bede53`, 하단 탭 수정은 `7b8ae5a`다.
+2026년 12월 1일에 `feature-favorites-qa`에서 확인했다. 관심 목록의 기준은 `origin/main 6b7f82a`, 계정·시세 계약은 `f05bdf3`, 첫 화면 통합은 `5bede53`, 하단 탭 수정은 `7b8ae5a`다. 이후 비회원 하트에 앱 로그인 시트를 추가한 `93d1525`와 시스템 바 대비 수정 `3881ad2`를 통합했다.
 
-## 427dp에서 본 목록과 빈 화면
+## 비회원 하트에서 로그인까지
+
+검색에서 SK하이닉스(000660)의 하트를 눌렀다. 앱 안에서 먼저 ‘계정을 선택하세요’, ‘StockTrace에 사용할 Google 계정’, ‘Google 계정으로 계속하기’, ‘취소’가 표시됐다. 계속하기를 누른 뒤에만 Google Play services의 실제 계정 선택기가 열렸다.
+
+| 조작 | 확인한 결과 |
+|---|---|
+| 앱 시트에서 취소 또는 시스템 뒤로 | 같은 검색어·종목·미선택 하트가 돌아왔다. 인증 공급자 호출을 계수한 시험에서도 두 조작 후 호출이 0회였다. 홈 순위에서도 하트를 누르고 취소하면 같은 행에 머물렀다. |
+| 계속하기 → Google 선택기에서 바깥 탭 또는 시스템 뒤로 | 두 번의 독립 런처 실행 모두 검색어 000660, SK하이닉스 행, 미선택 하트, 로그아웃 상태가 유지됐다. 격리 Firestore 전체 관심 문서의 ID와 갱신시각, 보안 규칙 평가 횟수에 변화가 없었다. [실제 선택기](favorites-frames/sheet-google-picker.jpg) · [취소 후 원래 검색](favorites-frames/sheet-google-canceled.jpg) |
+| 계속하기 → 격리 로그인 성공 | 실제 검색 행·계정 화면·Firestore 저장 코드를 사용하고 Google 공급자 함수만 격리 Firebase Auth SDK 로그인으로 교체했다. 현대차와 삼성전자 중 현대차를 눌렀다. 공급자 호출은 1회, 서버 문서는 현대차(005380) 1개였고 삼성전자는 미선택이었다. Activity를 다시 만든 뒤에도 동일한 문서의 생성시각과 분홍 하트를 확인했다. 별도로 같은 성공 콜백을 두 번 전달해 저장 메서드 호출 1회를 검증했다. [성공 후 관심 탭](favorites-frames/sheet-success.jpg) |
+| 로그인 상태에서 검색 하트 등록·해제 | 격리 계정에서 SK하이닉스·현대차·NAVER를 등록하고 현대차만 해제했다. 시트가 열리지 않았고, 각 단계의 하트·검색 행·서버 문서 집합이 일치했다. |
+| 기업 상세에서 취소 | SK하이닉스 상세의 하트를 눌러 앱 시트와 Google 선택기를 거쳐 취소했다. 격리 Auth의 로그아웃 상태와 미선택 하트가 유지됐다. 대역 서버의 해당 상세 조회 기록 요청 수도 같았으며 뒤로 돌아가면 검색어 000660이 남았다. |
+
+**427dp 시안 대조.** Figma 103:2733(삼성전자), 103:2783(SK하이닉스), 103:2833(현대차)는 같은 427×952 시트를 사용한다. 비교판은 SK하이닉스 원본과 같은 폭의 실제 앱이다. 중앙의 흰 시트 시작점은 y=617/616dp, 회색 배경은 양쪽 모두 `#E5E5E5`였다. Google 로고·제목·설명·버튼·취소와 시스템 내비게이션을 확인했다. 시안의 예시 이름·사진·이메일 자리는 실제 기기 선택기로 이어지는 버튼으로 표시한다. 초기 앱 시트에서 흰 바탕 위 시계와 신호가 사라진 문제를 수정한 뒤 어두운 시스템 아이콘을 확인했다. [Figma와 앱 시트](favorites-frames/login-sheet-comparison.jpg)
+
+**추가 검증 결과.** 시스템 바 수정 앱에서 JVM 37/37, Android 계측 12/12회가 통과했다. 검색 선택기 2회(바깥 탭·뒤로), 홈·상세 각 1회, 공급자 성공 1회, 중복 콜백 1회, 로그인 검색 하트 1회, 관심 화면·하트 4건, 앱의 모달 포커스와 취소 1건이다. 마지막 계측은 실제 다이얼로그 창 포커스를 기다리도록 수정한 `e08fe5b`에서 재실행했다. 수정 전 앱 `2c4bb13`에서는 비회원 하트를 누르자 곧바로 Google 선택기가 열려 앱 시트 제목을 찾는 런처 시험이 실패했다.
+
+같은 격리 빌드·포트에서 아래의 재현 명령 형식을 사용한다. 검색 클래스에서 `searchQa=chooser`와 같은 모드에 `-e dismissGoogle back`를 붙인 경우를 각각 실행한다. `searchQa=homeSheet`는 `signedOutHomeHeartReturnsToItsRankingRowAfterSheetCancel`, `searchQa=provider`는 `sheetContinuationSignsIntoIsolatedFirebaseAndSavesOnlyTheTappedStock`이다. 상세 시험은 `detailQa=chooser`와 `signedOutDetailHeartReturnsFromGoogleWithoutViewOrSave`를 사용하며, 조회 기록 횟수를 셀 수 있도록 18769를 아래의 상세 대역에 연결한다. Google 계정 자격증명으로 실제 로그인을 완료하는 동작은 시험하지 않았다.
+
+## 기존 검증 · 427dp 목록과 빈 화면
 
 각 비교판 왼쪽은 Figma 원본 427×952, 오른쪽은 동일 논리 해상도에서 사용자가 진입한 Android 화면이다. Medium_Phone에서 854×1904px, 320dpi, 글꼴 1.0을 사용했다. 화면 전체를 같은 폭으로 축소해 시스템 바와 하단 탭도 비교했다.
 
@@ -46,8 +64,14 @@
 | 검색·상세 회귀 | `threeLiveStocksSyncHeartsWithIsolatedAccount`에 `searchQa=hearts`. 상세는 [공시·시세 대역](detail-fixture.py)을 18769에 연결한 후 `StockDetailLauncherQaTest#favoriteTabReturnAndOnlyOneViewPerSuccessfulEntry`에 `detailQa=hearts` |
 | 저장소·API | `AccountEmulatorTest`에 `accountEmulators=true`와 `AccountStocksTest`. 두 계정 및 Firestore 네트워크 중단·복원, 서버 확인 전의 빈 캐시와 확인된 0개, 코드 일괄 조회의 누락·오류를 포함한다. |
 
-## Pixel 시연 인계
+## Pixel 시연 인계 · 로그인 시트 포함 최종 APK
+
+사용자 입력이 19분 이상 없고 편집 중인 입력란이 없는 것을 확인한 뒤 `Pixel_10_Pro_2`(`emulator-5554`)에 `adb install -r`로 업데이트했다. 설치 직전과 직후에 같은 로그인 계정·같은 관심 종목 2개·같은 최초 설치 시각(2026-11-24 02:16:50)을 대조했다. 하트는 누르지 않았다. 관심 목록의 서버 확인 후 두 하트가 활성·체크 상태였고, 11월 30일 기준 삼성전자 191,700원·24,506,445주와 드림시큐리티 2,800원·27,315,785주가 실서버 값과 일치했다. Pixel은 이 목록을 열어 두었다. [최종 시연 화면](favorites-frames/sheet-pixel-handoff.jpg)
+
+일반 APK는 `build/favorites-qa/stocktrace-favorites-demo.apk`이며 운영 Firebase 설정을 사용한다. SHA-256 `9c09498096c4f097e6c965cd3e3c3bf5ce8de83f5ff255f6f32f4c3ed8512031`을 설치된 `base.apk`와 대조했다. 기기에서 `http://127.0.0.1:18767/api/v1`로 연결하며 `adb reverse tcp:18767 tcp:18767`과 로컬 서버를 유지했다.
+
+### 이전 관심 목록 APK 확인 기록
 
 `Pixel_10_Pro_2`(`emulator-5554`)에 운영 Firebase 설정의 일반 debug APK를 `adb install -r`로 설치했다. 마이의 기존 로그인 식별값과 관심 코드 집합, 최초 설치 시각(2026-11-24 02:16:50)이 전후 동일했다. 종목 목록을 서버가 확인해 캐시 안내가 사라지고 삼성전자 한 행의 하트가 체크·활성화됐을 때 캡처했다. 삼성전자 191,700원·+7.04%·24,506,445주를 18767 응답과 대조하고 관심 탭을 전면에 열어 두었다. [시연 Pixel 화면](favorites-frames/pixel-handoff.jpg)
 
-APK는 이 작업트리의 `build/favorites-qa/stocktrace-favorites-demo.apk`, 앱 주소는 `http://127.0.0.1:18767/api/v1`이다. 기기 `tcp:18767`은 호스트 `tcp:18767`에 역방향 연결되어 있다. 설치된 `base.apk`와 로컬 APK의 SHA-256은 모두 `35efc2f63dee602d2ba2d42be3e352cb2f4a61049054442258550c51208b37b8`였다.
+첫 관심 목록 검증 당시 설치된 `base.apk`와 로컬 APK의 SHA-256은 `35efc2f63dee602d2ba2d42be3e352cb2f4a61049054442258550c51208b37b8`였다.

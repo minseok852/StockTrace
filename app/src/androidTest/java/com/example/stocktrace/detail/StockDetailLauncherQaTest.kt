@@ -415,6 +415,8 @@ class StockDetailLauncherQaTest {
             openResult("000660")
             val heart = ui.onNodeWithContentDescription("000660 관심 등록")
             heart.assertIsEnabled().assertIsOff().performClick()
+            expect("계정을 선택하세요")
+            ui.onNodeWithText("Google 계정으로 계속하기").performClick()
             val automation = instrumentation.uiAutomation
             val height = context.resources.displayMetrics.heightPixels
             val titleBounds = Rect()
