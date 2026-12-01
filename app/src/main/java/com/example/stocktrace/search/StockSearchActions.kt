@@ -3,7 +3,7 @@ package com.example.stocktrace.search
 import com.example.stocktrace.account.AccountStock
 import kotlinx.coroutines.flow.StateFlow
 
-internal data class SearchFailure(val httpStatus: Int? = null)
+internal data class SearchFailure(val httpStatus: Int? = null, val isNetworkFailure: Boolean = false)
 
 internal data class StockSearchState(
     val query: String = "",
