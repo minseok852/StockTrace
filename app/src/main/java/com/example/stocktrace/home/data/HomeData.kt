@@ -2,6 +2,7 @@ package com.example.stocktrace.home.data
 
 import android.content.Context
 import com.example.stocktrace.R
+import com.example.stocktrace.api.*
 import com.example.stocktrace.home.state.*
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -94,13 +95,6 @@ private suspend fun requestHome(url: String, viewToken: String?): String = withC
     }
 }
 
-private fun JsonObject.optional(key: String) = get(key)?.takeUnless { it.isJsonNull }
-private fun JsonObject.text(key: String) = optional(key)?.asString
-private fun JsonObject.number(key: String) = optional(key)?.asBigDecimal
-private fun JsonObject.long(key: String) = number(key)?.longValueExact()
-private fun JsonObject.required(key: String) = requireNotNull(text(key)) { key }
-private fun JsonObject.rows() = getAsJsonArray("items").map { it.asJsonObject }
-
 internal fun marketRows(body: JsonObject) = body.rows().map { row ->
     with(row) {
         MarketIndicator(required("symbol"), required("unit"), required("source"), required("status"),
@@ -108,12 +102,11 @@ internal fun marketRows(body: JsonObject) = body.rows().map { row ->
             text("referenceDate"), text("fetchedAt"), text("asOf"))
     }
 }
-internal fun disclosureRows(body: JsonObject) = body.rows().map { row ->
-    with(row) {
-        RecentDisclosure(required("receiptNo"), required("filedOn"), text("stockCode"), required("companyName"),
-            text("reporterName"), text("position"), get("isCorrection").asBoolean, long("holdingDeltaShares"),
-            required("direction"))
-    }
+internal fun disclosureRows(body: JsonObject) = body.rows().map(::disclosureRow)
+internal fun disclosureRow(row: JsonObject) = with(row) {
+    RecentDisclosure(required("receiptNo"), required("filedOn"), text("stockCode"), required("companyName"),
+        text("reporterName"), text("position"), get("isCorrection").asBoolean, long("holdingDeltaShares"),
+        required("direction"))
 }
 internal fun rankPage(body: JsonObject, insiders: Boolean = false, viewed: Boolean = false): RankPage {
     val period = if (insiders) requireNotNull(body.getAsJsonObject("period")) else null
