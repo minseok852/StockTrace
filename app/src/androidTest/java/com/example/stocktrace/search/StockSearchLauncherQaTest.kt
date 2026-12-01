@@ -1,13 +1,16 @@
 package com.example.stocktrace.search
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.view.WindowInsets
 import androidx.activity.compose.setContent
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.*
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -61,6 +64,20 @@ class StockSearchLauncherQaTest {
 
     private fun favoriteTab() = ui.onNode(hasText("관심 종목") and
         SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+
+    private fun checkFavoritesTabIcon(selected: Boolean) {
+        val tab = ui.onNode(hasText("관심 종목") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+        if (selected) tab.assertIsSelected() else tab.assertIsNotSelected()
+        val icon = tab.captureToImage().toPixelMap()
+        val center = icon[icon.width / 2, icon.height / 3].toArgb()
+        if (selected) assertEquals("Selected navigation heart must match a saved stock", 0xffe34864.toInt(), center)
+        else {
+            assertEquals(0xffffffff.toInt(), center)
+            check((0 until icon.height / 2).any { y ->
+                (0 until icon.width).any { x -> icon[x, y].toArgb() == 0xff4b5563.toInt() }
+            })
+        }
+    }
 
     private fun favoriteHeart(code: String, selected: Boolean): SemanticsNodeInteraction {
         val heart = ui.onNodeWithContentDescription(code + if (selected) " 관심 해제" else " 관심 등록")
@@ -357,6 +374,87 @@ class StockSearchLauncherQaTest {
         }
     }
 
+    private fun verifyGoogleButton(label: String, captureName: String) {
+        val button = ui.onNode(hasText(label) and hasClickAction())
+        button.assertIsDisplayed().assertIsEnabled()
+        val bounds = button.getUnclippedBoundsInRoot()
+        check((bounds.bottom - bounds.top).value >= 48) { "$label touch target was $bounds" }
+        val image = button.captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
+        val pixels = IntArray(image.width * image.height)
+        image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+        check(pixels.any { Color.red(it) > Color.blue(it) + 65 } &&
+            pixels.any { Color.blue(it) > Color.red(it) + 65 }) { "$label has no full-color G inside its bounds" }
+        val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        val textNode = ui.onNodeWithText(label, useUnmergedTree = true)
+        textNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val textBounds = textNode.getUnclippedBoundsInRoot()
+        val labelStart = (textBounds.left - bounds.left).value
+        val labelEnd = (bounds.right - textBounds.right).value
+        check(kotlin.math.abs(labelStart - 42f) <= 1f && kotlin.math.abs(labelEnd - 12f) <= 1f)
+        val style = results.single().layoutInput.style
+        check(style.fontWeight?.weight == 500 && style.fontSize.value == 14f && style.lineHeight.value == 20f) {
+            "Expected Medium 14/20, rendered with ${style.fontWeight} ${style.fontSize}/${style.lineHeight}"
+        }
+        File(context.filesDir, "search-$captureName-button.png").outputStream().use {
+            image.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        File(context.filesDir, "search-$captureName-metrics.txt").writeText(
+            "button=$bounds px=${image.width}x${image.height} font=${style.fontSize} " +
+                "lineHeight=${style.lineHeight} weight=${style.fontWeight?.weight} color=${style.color.toArgb().toUInt().toString(16)} " +
+                "labelStart=${labelStart}dp labelEnd=${labelEnd}dp"
+        )
+    }
+
+    private fun cancelGooglePicker(captureName: String) {
+        val automation = instrumentation.uiAutomation
+        val titleBounds = android.graphics.Rect()
+        val height = context.resources.displayMetrics.heightPixels
+        var pickerImage: Bitmap? = null
+        ui.waitUntil(45000) {
+            val root = automation.rootInActiveWindow
+            val title = listOf("Choose an account", "계정 선택").firstNotNullOfOrNull {
+                root?.findAccessibilityNodeInfosByText(it)?.firstOrNull()
+            }
+            title?.getBoundsInScreen(titleBounds)
+            val visible = root?.packageName == "com.google.android.gms" && title?.isVisibleToUser == true &&
+                titleBounds.centerY() in 1 until height * 9 / 10
+            if (visible) {
+                val snapshot = automation.takeScreenshot()
+                var ink = 0
+                var paper = 0
+                for (y in titleBounds.top.coerceAtLeast(0) until titleBounds.bottom.coerceAtMost(snapshot.height) step 3) {
+                    for (x in titleBounds.left.coerceAtLeast(0) until titleBounds.right.coerceAtMost(snapshot.width) step 3) {
+                        val red = android.graphics.Color.red(snapshot.getPixel(x, y))
+                        if (red < 65) ink++
+                        if (red > 238) paper++
+                    }
+                }
+                if (ink >= 12 && paper >= 80 && android.graphics.Color.red(snapshot.getPixel(3, snapshot.height / 3)) < 210) {
+                    pickerImage = snapshot
+                } else snapshot.recycle()
+            }
+            pickerImage != null
+        }
+        File(context.filesDir, "search-$captureName.png").outputStream().use {
+            checkNotNull(pickerImage).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        if (InstrumentationRegistry.getArguments().getString("dismissGoogle") == "back") {
+            check(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+        } else {
+            automation.executeShellCommand("input tap ${titleBounds.centerX()} ${titleBounds.top / 3}").close()
+        }
+        var nextBack = android.os.SystemClock.elapsedRealtime() + 5000
+        ui.waitUntil(40000) {
+            val front = automation.rootInActiveWindow?.packageName?.toString()
+            if (android.os.SystemClock.elapsedRealtime() >= nextBack &&
+                front in setOf("com.google.android.gms", "com.android.credentialmanager")) {
+                automation.executeShellCommand("input keyevent KEYCODE_BACK").close()
+                nextBack = android.os.SystemClock.elapsedRealtime() + 5000
+            }
+            front == context.packageName
+        }
+    }
+
     @Test fun signedOutHeartOpensGoogleAndCancelReturnsToSearch() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("searchQa") == "chooser")
         val (auth, _) = isolatedFirebase()
@@ -387,6 +485,7 @@ class StockSearchLauncherQaTest {
                 assertEquals(before, firestoreRuleEvaluations())
             }
             openSheet()
+            verifyGoogleButton(continueLabel, "brand-sheet")
             shot("login-sheet")
             ui.onNodeWithText("취소").performClick()
             assertReturned()
@@ -395,55 +494,32 @@ class StockSearchLauncherQaTest {
             assertReturned()
             openSheet()
             ui.onNodeWithText(continueLabel).performClick()
-            val titleBounds = android.graphics.Rect()
-            val height = context.resources.displayMetrics.heightPixels
-            var pickerImage: Bitmap? = null
-            ui.waitUntil(45000) {
-                val root = automation.rootInActiveWindow
-                val title = listOf("Choose an account", "계정 선택").firstNotNullOfOrNull {
-                    root?.findAccessibilityNodeInfosByText(it)?.firstOrNull()
-                }
-                title?.getBoundsInScreen(titleBounds)
-                val visible = root?.packageName == "com.google.android.gms" && title?.isVisibleToUser == true &&
-                    titleBounds.centerY() in 1 until height * 9 / 10
-                if (visible) {
-                    val snapshot = automation.takeScreenshot()
-                    var ink = 0
-                    var paper = 0
-                    for (y in titleBounds.top.coerceAtLeast(0) until titleBounds.bottom.coerceAtMost(snapshot.height) step 3) {
-                        for (x in titleBounds.left.coerceAtLeast(0) until titleBounds.right.coerceAtMost(snapshot.width) step 3) {
-                            val red = android.graphics.Color.red(snapshot.getPixel(x, y))
-                            if (red < 65) ink++
-                            if (red > 238) paper++
-                        }
-                    }
-                    if (ink >= 12 && paper >= 80 && android.graphics.Color.red(snapshot.getPixel(3, snapshot.height / 3)) < 210) {
-                        pickerImage = snapshot
-                    } else snapshot.recycle()
-                }
-                pickerImage != null
-            }
-            File(context.filesDir, "search-google-picker.png").outputStream().use {
-                checkNotNull(pickerImage).compress(Bitmap.CompressFormat.PNG, 100, it)
-            }
-            if (InstrumentationRegistry.getArguments().getString("dismissGoogle") == "back") {
-                check(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
-            } else {
-                automation.executeShellCommand("input tap ${titleBounds.centerX()} ${titleBounds.top / 3}").close()
-            }
-            var nextBack = android.os.SystemClock.elapsedRealtime() + 5000
-            ui.waitUntil(40000) {
-                val front = automation.rootInActiveWindow?.packageName?.toString()
-                if (android.os.SystemClock.elapsedRealtime() >= nextBack &&
-                    front in setOf("com.google.android.gms", "com.android.credentialmanager")) {
-                    automation.executeShellCommand("input keyevent KEYCODE_BACK").close()
-                    nextBack = android.os.SystemClock.elapsedRealtime() + 5000
-                }
-                front == context.packageName
-            }
+            cancelGooglePicker("google-picker")
             ui.waitUntil(10000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
             assertReturned()
             shot("google-canceled")
+        }
+    }
+
+    @Test fun myGoogleButtonOpensTheDevicePickerAndCancelKeepsTheGuestAccount() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("searchQa") == "brandMy")
+        val (auth, _) = isolatedFirebase()
+        auth.signOut()
+        val before = firestoreRuleEvaluations()
+        val intent = requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+        ActivityScenario.launch<MainActivity>(intent).use {
+            awaitText("기업명 또는 종목코드 검색")
+            ui.onNode(hasText("마이") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+            val label = "Google 계정으로 로그인"
+            awaitText(label)
+            verifyGoogleButton(label, "brand-my")
+            shot("brand-my")
+            ui.onNode(hasText(label) and hasClickAction()).performClick()
+            cancelGooglePicker("brand-my-picker")
+            awaitText(label)
+            ui.onNodeWithText("로그아웃").assertDoesNotExist()
+            check(auth.currentUser == null)
+            assertEquals(before, firestoreRuleEvaluations())
         }
     }
 
@@ -586,6 +662,14 @@ class StockSearchLauncherQaTest {
         try {
             launchSearch("hearts") {
                 assertEquals(emptySet<String>(), storedCodes())
+                favoriteTab()
+                awaitText("아직 관심 종목이 없어요")
+                checkFavoritesTabIcon(true)
+                shot("brand-nav-empty")
+                ui.onNode(hasText("홈") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+                awaitText("기업명 또는 종목코드 검색")
+                checkFavoritesTabIcon(false)
+                ui.onNodeWithText("기업명 또는 종목코드 검색").performClick()
                 for ((code, name) in samples) {
                     input.performTextReplacement(name)
                     input.performImeAction()
@@ -597,6 +681,7 @@ class StockSearchLauncherQaTest {
                     shot("empty-$code")
                     emptyHeart.performClick()
                     favoriteHeart(code, true)
+                    checkFavoritesTabIcon(false)
                     ui.onNodeWithText("계정을 선택하세요").assertDoesNotExist()
                     ui.onNodeWithText("기업 상세").assertDoesNotExist()
                     shot("heart-$code")
@@ -609,6 +694,13 @@ class StockSearchLauncherQaTest {
                     favoriteHeart(code, true)
                 }
                 shot("favorites-three")
+                checkFavoritesTabIcon(true)
+                ui.onNode(hasText("마이") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+                awaitText("로그아웃")
+                checkFavoritesTabIcon(false)
+                assertEquals(expected, storedCodes())
+                favoriteTab()
+                favoriteHeart("005380", true)
                 ui.onNodeWithText("종목 찾아보기").performClick()
                 input.performTextReplacement("005380")
                 input.performImeAction()

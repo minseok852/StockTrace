@@ -2,7 +2,25 @@
 
 2026년 12월 1일에 `feature-favorites-qa`에서 확인했다. 관심 목록의 기준은 `origin/main 6b7f82a`, 계정·시세 계약은 `f05bdf3`, 첫 화면 통합은 `5bede53`, 하단 탭 수정은 `7b8ae5a`다. 이후 비회원 하트에 앱 로그인 시트를 추가한 `93d1525`와 시스템 바 대비 수정 `3881ad2`를 통합했다.
 
-## 비회원 하트에서 로그인까지
+## Google 로그인 버튼의 공식 자산과 실제 배치
+
+관심 시트의 ‘Google 계정으로 계속하기’와 마이의 ‘Google 계정으로 로그인’을 427×952dp, 320dpi, 글꼴 1.0의 Medium_Phone에서 열었다. 같은 Light 버튼을 두 위치에서 각각 캡처해 Android용 공식 자산과 비교했다. [Google 공식 지침](https://developers.google.com/identity/branding-guidelines) · [공식 버튼과 기기 버튼 확대](favorites-frames/brand-buttons.png)
+
+| 검사 | 실측 |
+|---|---|
+| 로고 | Google 공식 ZIP의 Android + Web Light, 텍스트 포함 Pill, @4x 원본의 (48,40)–(128,120) 영역과 APK에 사용한 80×80px G 자산의 RGBA 전체가 일치했다. 기기에서는 두 버튼 안의 같은 위치에 20×20dp로 렌더링됐다. [공식 자산 ZIP](https://developers.google.com/static/identity/images/signin-assets.zip) |
+| 글꼴·색 | Compose가 반환한 실제 텍스트 레이아웃은 두 곳 모두 14sp·행 높이 20sp·굵기 500이었다. Google Fonts의 정적 배포본과 저장소 TTF의 바이트가 일치했다. 내부 이름은 `GoogleSans-Medium`이며 한글 음절 글리프가 없어 한글은 Android 대체 글꼴로 표시된다. 캡처에서 흰 배경 `#FFFFFF`, 글자 `#1F1F1F`, 안쪽 테두리 `#747775`를 확인했다. [폰트 원본과 라이선스](../api/external-sources.md) |
+| 패딩·터치 | 버튼 왼쪽에서 로고까지 12dp, 로고 끝에서 레이블까지 10dp, 레이블 끝에서 오른쪽까지 12dp였다. 두 버튼의 중앙 세로선에서 테두리가 y=8–9px와 86–87px에 있어 보이는 버튼 높이는 40dp, 테두리 두께는 1dp였다. 실제 터치 영역은 관심 214×48dp, 마이 201×48dp다. [관심 시트](favorites-frames/brand-sheet.jpg) · [마이](favorites-frames/brand-my.jpg) |
+
+비회원 SK하이닉스 검색 결과에서 하트를 누르면 앱 시트가 열렸다. 계속하기를 누르면 Google Play services의 실제 선택기로 넘어갔다. 마이의 로그인 버튼에서도 실제 선택기가 열렸다. 선택기를 취소한 뒤 마이는 로그아웃 상태였고 검색은 같은 000660 행의 미선택 하트로 돌아왔다. 격리 Firestore에서 관심 문서의 ID·갱신시각과 규칙 평가 횟수를 대조했다. [관심에서 연 선택기](favorites-frames/brand-google-picker.jpg) · [취소 후 원래 검색](favorites-frames/brand-canceled.jpg) · [마이에서 연 선택기](favorites-frames/brand-my-picker.jpg)
+
+재현 시 `StockSearchLauncherQaTest`의 검색 취소 시험을 `searchQa=chooser`로, 마이 시험 `myGoogleButtonOpensTheDevicePickerAndCancelKeepsTheGuestAccount`를 `searchQa=brandMy`로 실행한다. 두 시험 모두 클릭 가능한 버튼 자체의 픽셀, 텍스트 레이아웃, 접근성 크기를 읽는다. `GoogleSignInButtonTest`는 시각적 테두리 바깥쪽의 터치 영역을 직접 누르고 비활성화 뒤에는 호출 수가 증가하지 않는지도 확인한다. Android 에뮬레이터의 렌더링과 현지화 문구를 검증했으며 Google OAuth 앱의 브랜드 심사 통과 여부는 별도다.
+
+**하단 관심 탭.** 브랜드 버튼을 적용한 `684e456`에서 빈 관심 탭의 하트 중심이 `#126457`로 찍혀 새 단언이 실패했다. 수정본 `92fe091`에서 관심 탭과 등록된 종목 하트의 중심은 모두 `#E34864`였다. 등록이 0건이어도 관심 탭을 선택하면 분홍색이었다. 홈에서 들어간 검색에서는 현대차를 등록해도 하단 관심 아이콘이 흰 중심·회색(`#4B5563`) 윤곽을 유지했다. 관심 목록에서 마이로 나갔다 돌아와도 서버 문서는 3개 그대로였다. [빈 관심 목록·홈 검색·등록된 관심 목록의 실제 화면](favorites-frames/brand-nav-states.jpg)
+
+**최종 시험 수.** `92fe091` 통합 후 JVM 37/37, Android 계측 12/12회 통과했다. 기기 실행은 버튼·시트 2건, 목록·하트 4건, 하단 탭과 실등록의 독립성 1건, 두 방식의 검색 선택기 취소와 마이 취소 3회, 격리 인증 성공·중복 콜백 2건이다. 세 취소 실행 동안 격리 저장소 전체의 기존 문서 12개와 각각의 갱신시각이 같았고 앱 SDK의 규칙 평가 횟수도 각 실행의 전후가 같았다. 성공 시험에서는 실제 계정 화면에 주입한 Firebase Auth 에뮬레이터 공급자가 현대차를 저장했다. 개인 Google 계정의 자격증명을 입력하는 성공 시험은 수행하지 않았다.
+
+## 이전 검증 · 비회원 하트에서 로그인까지
 
 검색에서 SK하이닉스(000660)의 하트를 눌렀다. 앱 안에서 먼저 ‘계정을 선택하세요’, ‘StockTrace에 사용할 Google 계정’, ‘Google 계정으로 계속하기’, ‘취소’가 표시됐다. 계속하기를 누른 뒤에만 Google Play services의 실제 계정 선택기가 열렸다.
 
@@ -64,11 +82,17 @@
 | 검색·상세 회귀 | `threeLiveStocksSyncHeartsWithIsolatedAccount`에 `searchQa=hearts`. 상세는 [공시·시세 대역](detail-fixture.py)을 18769에 연결한 후 `StockDetailLauncherQaTest#favoriteTabReturnAndOnlyOneViewPerSuccessfulEntry`에 `detailQa=hearts` |
 | 저장소·API | `AccountEmulatorTest`에 `accountEmulators=true`와 `AccountStocksTest`. 두 계정 및 Firestore 네트워크 중단·복원, 서버 확인 전의 빈 캐시와 확인된 0개, 코드 일괄 조회의 누락·오류를 포함한다. |
 
-## Pixel 시연 인계 · 로그인 시트 포함 최종 APK
+## Pixel 시연 인계 · 공식 버튼과 분홍 관심 탭
+
+`Pixel_10_Pro_2`(`emulator-5554`)에 일반 debug APK를 `adb install -r`로 업데이트했다. 직전과 직후의 로그인 계정 비교값·관심 코드 3개·최초 설치 시각(2026-11-24 02:16:50)이 일치했다. 사용자 하트에 쓰지 않고 앱에서 서버 확인을 마친 뒤 세 종목의 종가와 거래량을 18767 응답에 대조했다. 실제 Pixel 원본 캡처에서 선택된 하단 탭과 세 종목 하트의 중심 네 곳이 모두 RGB(227,72,100)이었다. 이 관심 탭을 전면에 열어 두었다. [최종 Pixel 화면](favorites-frames/brand-pixel-handoff.jpg)
+
+일반 APK는 `build/favorites-qa/stocktrace-favorites-demo.apk`다. 파일과 기기의 설치된 `base.apk` SHA-256은 `3518719ebec7d9ce832fa46af7738b903cb47da354e33a9836402d92783ac76a`로 일치했다. APK의 80×80px G 자산은 공식 추출본과 픽셀 단위로 일치했고, APK의 Google Sans 및 Google Fonts 배포본 SHA-256은 `4d6fb537efc4fd169ff6779cff64b3be9fe375dc8451a03bbcc171ad72f20029`였다. OFL과 상표 고지도 APK 안에 있었다. 기기의 `http://127.0.0.1:18767/api/v1`은 `adb reverse tcp:18767 tcp:18767`로 실자료 서버에 연결되어 있다.
+
+## 이전 Pixel 시연 인계 · 로그인 시트 적용 당시
 
 사용자 입력이 19분 이상 없고 편집 중인 입력란이 없는 것을 확인한 뒤 `Pixel_10_Pro_2`(`emulator-5554`)에 `adb install -r`로 업데이트했다. 설치 직전과 직후에 같은 로그인 계정·같은 관심 종목 2개·같은 최초 설치 시각(2026-11-24 02:16:50)을 대조했다. 하트는 누르지 않았다. 관심 목록의 서버 확인 후 두 하트가 활성·체크 상태였고, 11월 30일 기준 삼성전자 191,700원·24,506,445주와 드림시큐리티 2,800원·27,315,785주가 실서버 값과 일치했다. Pixel은 이 목록을 열어 두었다. [최종 시연 화면](favorites-frames/sheet-pixel-handoff.jpg)
 
-일반 APK는 `build/favorites-qa/stocktrace-favorites-demo.apk`이며 운영 Firebase 설정을 사용한다. SHA-256 `9c09498096c4f097e6c965cd3e3c3bf5ce8de83f5ff255f6f32f4c3ed8512031`을 설치된 `base.apk`와 대조했다. 기기에서 `http://127.0.0.1:18767/api/v1`로 연결하며 `adb reverse tcp:18767 tcp:18767`과 로컬 서버를 유지했다.
+로그인 시트 초기 버전의 SHA-256은 `9c09498096c4f097e6c965cd3e3c3bf5ce8de83f5ff255f6f32f4c3ed8512031`이었다.
 
 ### 이전 관심 목록 APK 확인 기록
 
