@@ -63,7 +63,7 @@ internal fun StockDetail(code: String, state: StockDetailState, onOpened: (Strin
             Text("기업 상세", style = StockTraceType.stockName)
         }
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            verticalArrangement = Arrangement.spacedBy(if (content.side == null) 5.dp else 8.dp)) {
             item("quote") {
                 if (stock != null) QuoteSummary(stock, date, point, date == today && filedOn == null && chart?.to == today, heart)
                 SectionStatus(content.quote, "기업 상세", { retry(DetailArea.QUOTE) })

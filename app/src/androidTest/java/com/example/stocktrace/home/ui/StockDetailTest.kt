@@ -189,6 +189,21 @@ class StockDetailTest {
         compose.onNodeWithText("주당 1,011원").assertDoesNotExist()
     }
 
+    @Test fun collapsedReportsKeepFiveDpBetweenCardsAndTheTradeButton() {
+        val reports = (1..3).map { index ->
+            IssuerDisclosure(RecentDisclosure("r$index", "2026-11-25", "005380", "검증 기업", "보고자 $index",
+                null, false, 8L, "INCREASE"), emptyList(), 0)
+        }
+        val state = StockDetailState("005380", disclosures = HomeSection(data = DetailPage(reports, null, 3)))
+        compose.runOnUiThread { compose.activity.setContent { StockDetail("005380", state, {}, {}, {}, {}, {}) {} } }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("거래 더 보기"))
+        val controls = reports.map { it.report.reporterName!! } + "거래 더 보기"
+        controls.map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }.zipWithNext { previous, next ->
+            assertEquals(5f, (next.top - previous.bottom).value, 0.6f)
+        }
+        compose.onNodeWithText("거래 더 보기").assertHeightIsAtLeast(48.dp)
+    }
+
     @Test fun uncoveredStockAndVerifiedZeroAreSeparateFromRetryableFailure() {
         val unavailable = AssemblyHolding(2026, "2025-12-31", "EXAMPLE", "UNAVAILABLE", null, null, emptyList())
         val section = mutableStateOf(HomeSection(data = unavailable))
