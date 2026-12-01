@@ -45,6 +45,28 @@ class StockDetailTest {
         compose.runOnIdle { assertEquals("3", selected.value) }
     }
 
+    @Test fun selectingWeekendFilingShowsItsDateAndActualClosesOnEachSide() {
+        val report = RecentDisclosure("20261121000001", "2026-11-21", "005930", "검증 기업",
+            "보고자", null, false, 3L, "INCREASE")
+        val history = StockChart("2026-11-07", "2026-12-01", "금융위", "AVAILABLE", listOf(
+            ClosePoint("2026-11-20", 1200), ClosePoint("2026-11-23", 1350)))
+        val state = StockDetailState("005930", chart = HomeSection(data = history),
+            disclosures = HomeSection(data = DetailPage(listOf(IssuerDisclosure(report, emptyList(), 0)), null)))
+        compose.runOnUiThread { compose.activity.setContent {
+            val date = androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+            StockDetail("005930", state.copy(chartFiledOn = date.value), {}, {}, {}, {}, {},
+                showChart = { date.value = it }) {}
+        } }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("2026-11-21 접수"))
+        compose.onNodeWithText("2026-11-21 접수").performClick()
+        compose.onNodeWithText("공시 접수일 2026-11-21").assertIsDisplayed()
+        compose.onNodeWithText("접수 전 · 2026-11-20 · 1,200원").assertIsDisplayed()
+        compose.onNodeWithText("접수일 종가 · 자료 없음").assertIsDisplayed()
+        compose.onNodeWithText("접수 후 · 2026-11-23 · 1,350원").assertIsDisplayed()
+        compose.onNodeWithText("최근 30일로 돌아가기").performClick()
+        compose.onNodeWithText("최근 30일 종가").assertIsDisplayed()
+    }
+
     @Test fun chartNavigatesOnlySuppliedTradingDates() {
         val history = StockChart("2026-11-01", "2026-11-30", "검증 시세", "AVAILABLE",
             listOf(ClosePoint("2026-11-20", 1250), ClosePoint("2026-11-23", 1250)))

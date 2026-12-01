@@ -93,7 +93,7 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
                 val detailState by detail.state.collectAsStateWithLifecycle()
                 AccountScreen(activity) { heart ->
                     StockDetail(code, detailState, actions::onStockDetailOpened, closeDetail,
-                        detail::retry, detail::loadMore, detail::openMembers, heart)
+                        detail::retry, detail::loadMore, detail::openMembers, detail::showChart, heart)
                 }
                 return@Column
             }

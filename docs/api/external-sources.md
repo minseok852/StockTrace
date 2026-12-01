@@ -78,3 +78,7 @@ python tools/collect-disclosure-basis.py basis.tsv 2026-11-18 2026-11-26 KR74718
 | 거래량 | [아주IB투자 027360](https://static.toss.im/png-icons/securities/icn-sec-fill-027360.png), [깨끗한나라 004540](https://static.toss.im/png-icons/securities/icn-sec-fill-004540.png), [애드바이오텍 179530](https://static.toss.im/png-icons/securities/icn-sec-fill-179530.png), [센서뷰 321370](https://static.toss.im/png-icons/securities/icn-sec-fill-321370.png) |
 
 나머지 종목은 같은 주소 형식에 해당 종목코드만 넣어 비동기로 읽고 Coil의 메모리·디스크 캐시를 재사용한다. 미제공 응답(403·404)은 프로세스에서 최대 512개까지 1시간 기억한다. 삼성전자우(005935)와 999999는 확인 시 HTTP 403을 반환했고, 삼성전자우 상세에서 종목명 앞 두 글자를 확인했다.
+
+### 공시 접수일 전후의 종가
+
+기업 상세 차트는 거래 변동일과 별도로 DART의 접수일을 표시한다. 일별 스냅샷이 시작되기 전의 종가는 같은 금융위원회 주식시세정보의 `getStockPriceInfo_V2`에서 ISIN과 기간으로 조회하고 종목코드·ISIN·거래일을 대조한다. 현대차 2026-11-16 접수 공시의 11월 13일·16일·17일 종가는 각각 269,500원·265,500원·259,000원으로 원응답과 일치했다. [금융위원회 주식시세정보](https://www.data.go.kr/data/15094808/openapi.do)

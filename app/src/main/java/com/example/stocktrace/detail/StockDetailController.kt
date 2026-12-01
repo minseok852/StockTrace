@@ -32,6 +32,7 @@ private class StockDetailController(private val api: StockDetailRepository, priv
             if (current.side == side && current.to == to) return
             jobs.remove(DetailArea.TRADES)?.cancel()
             jobs.remove(DetailArea.DISCLOSURES)?.cancel()
+            showChart(null)
             current = current.copy(side = side, to = to, disclosures = HomeSection(), trades = HomeSection())
         } else {
             close()
@@ -47,6 +48,13 @@ private class StockDetailController(private val api: StockDetailRepository, priv
         jobs.values.forEach { it.cancel() }
         jobs.clear()
         current = StockDetailState()
+    }
+
+    override fun showChart(filedOn: String?) {
+        if (current.code == null || current.chartFiledOn == filedOn) return
+        jobs.remove(DetailArea.CHART)?.cancel()
+        current = current.copy(chartFiledOn = filedOn, chart = HomeSection())
+        retry(DetailArea.CHART)
     }
 
     override fun openMembers() {
@@ -82,7 +90,10 @@ private class StockDetailController(private val api: StockDetailRepository, priv
         if (jobs[area]?.isActive == true) return
         when (area) {
             DetailArea.QUOTE -> load(area, current.quote, { api.quote(code) }) { current = current.copy(quote = it) }
-            DetailArea.CHART -> load(area, current.chart, { api.chart(code) }) { current = current.copy(chart = it) }
+            DetailArea.CHART -> {
+                val filedOn = current.chartFiledOn
+                load(area, current.chart, { api.chart(code, filedOn) }) { current = current.copy(chart = it) }
+            }
             DetailArea.DISCLOSURES -> if (current.side == null) {
                 page(area, current.disclosures, cursor, { api.disclosures(code, cursor) }) { current = current.copy(disclosures = it) }
             }

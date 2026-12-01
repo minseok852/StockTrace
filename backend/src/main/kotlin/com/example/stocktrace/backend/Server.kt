@@ -5,6 +5,8 @@ import com.example.stocktrace.backend.assembly.assemblyApi
 import com.example.stocktrace.backend.disclosures.*
 import com.example.stocktrace.backend.insiders.InsiderTrades
 import com.example.stocktrace.backend.rankings.*
+import com.example.stocktrace.backend.stocks.stockPath
+import com.example.stocktrace.backend.stocks.configuredFilingHistory
 import com.example.stocktrace.backend.stocks.StockStore
 import com.example.stocktrace.backend.stocks.serveStocks
 import com.example.stocktrace.backend.stocks.StockDataUnavailable
@@ -39,7 +41,7 @@ fun main(args: Array<String>) {
     println("StockTrace API http://127.0.0.1:" + server.address.port)
 }
 
-private val sharedStocks by lazy { StockStore() }
+private val sharedStocks by lazy { StockStore(stockPath(), configuredFilingHistory()) }
 
 internal fun createServer(archiveDirectory: Path, port: Int, stockStore: StockStore = sharedStocks): HttpServer {
     val repository = DartArchiveRepository(archiveDirectory)

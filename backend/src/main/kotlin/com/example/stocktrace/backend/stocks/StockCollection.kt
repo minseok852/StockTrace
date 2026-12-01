@@ -22,12 +22,12 @@ import java.util.UUID
 
 internal typealias StockFetch = (String, Map<String, String>) -> JsonObject
 private const val listingsApi = "GetKrxListedInfoService_V2/getItemInfo_V2"
-private const val pricesApi = "GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2"
+internal const val pricesApi = "GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2"
 
 internal fun JsonObject.field(name: String): String? =
     get(name)?.takeUnless { it.isJsonNull }?.asString?.trim()?.takeIf { it.isNotEmpty() && it != "-" }
 
-private fun pages(endpoint: String, params: Map<String,String>, fetch: StockFetch): List<JsonObject> {
+internal fun pages(endpoint: String, params: Map<String,String>, fetch: StockFetch): List<JsonObject> {
     val rows = mutableListOf<JsonObject>()
     var page = 1
     var expected: Int? = null
@@ -153,8 +153,13 @@ internal fun collectStocks(path: Path, today: LocalDate, publish: (StockSnapshot
 internal fun collectConfiguredStocks(today: LocalDate = LocalDate.now(stockZone)) {
     val key = System.getenv("DATA_GO_KR_SERVICE_KEY")?.takeIf { it.isNotBlank() }
         ?: error("DATA_GO_KR_SERVICE_KEY에 공공데이터포털 일반 인증키(Decoding)를 설정해 주세요.")
+    collectStocks(stockPath(), today, publish = ::publishFirestoreCatalog, fetch = publicStockFetch(key))
+    println("종목 목록과 거래일 종가 수집 및 Firestore 동기화 완료")
+}
+
+internal fun publicStockFetch(key: String): StockFetch {
     val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
-    collectStocks(stockPath(), today, publish = ::publishFirestoreCatalog) { endpoint, params ->
+    return { endpoint, params ->
         val query = (params + ("serviceKey" to decodedPublicDataKey(key))).entries.joinToString("&") { (name, value) ->
             name + "=" + URLEncoder.encode(value, Charsets.UTF_8)
         }
@@ -164,5 +169,4 @@ internal fun collectConfiguredStocks(today: LocalDate = LocalDate.now(stockZone)
         check(response.statusCode() == 200) { "공급처 HTTP ${response.statusCode()}" }
         JsonParser.parseString(response.body()).asJsonObject
     }
-    println("종목 목록과 거래일 종가 수집 및 Firestore 동기화 완료")
 }

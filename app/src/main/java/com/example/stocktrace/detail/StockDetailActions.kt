@@ -27,6 +27,7 @@ internal data class StockMember(val memberId: String, val name: String, val part
 
 internal data class StockDetailState(
     val code: String? = null, val side: TradeSide? = null, val to: String? = null,
+    val chartFiledOn: String? = null,
     val quote: HomeSection<AccountStock> = HomeSection(),
     val chart: HomeSection<StockChart> = HomeSection(),
     val disclosures: HomeSection<DetailPage<IssuerDisclosure>> = HomeSection(),
@@ -41,5 +42,6 @@ internal interface StockDetailActions {
     fun close()
     fun retry(area: DetailArea)
     fun loadMore(area: DetailArea)
+    fun showChart(filedOn: String?)
     fun openMembers()
 }

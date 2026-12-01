@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.example.stocktrace.R
 import com.example.stocktrace.account.AccountStock
 import com.example.stocktrace.detail.*
@@ -22,7 +23,7 @@ import com.example.stocktrace.ui.design.*
 @Composable
 internal fun StockDetail(code: String, state: StockDetailState, onOpened: (String) -> Unit, back: () -> Unit,
                          retry: (DetailArea) -> Unit, more: (DetailArea) -> Unit, openMembers: () -> Unit,
-                         heart: @Composable (String) -> Unit) {
+                         showChart: (String?) -> Unit = {}, heart: @Composable (String) -> Unit) {
     val content = state.takeIf { it.code == code } ?: StockDetailState(code)
     var recorded by rememberSaveable(code) { mutableStateOf(false) }
     val stock = content.quote.data
@@ -32,7 +33,14 @@ internal fun StockDetail(code: String, state: StockDetailState, onOpened: (Strin
             onOpened(code)
         }
     }
-    var selected by rememberSaveable(code) { mutableStateOf<String?>(null) }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var selected by rememberSaveable(code, content.side, content.to) { mutableStateOf<String?>(null) }
+    fun selectReport(id: String, filedOn: String) {
+        selected = id
+        showChart(filedOn)
+        scope.launch { list.scrollToItem(1) }
+    }
     var visible by rememberSaveable(code, content.side, content.to) { mutableIntStateOf(2) }
     var showMembers by rememberSaveable(code) { mutableStateOf(false) }
     LaunchedEffect(showMembers, content.assembly.data) {
@@ -44,14 +52,19 @@ internal fun StockDetail(code: String, state: StockDetailState, onOpened: (Strin
             Art(R.drawable.stock_back, 16)
             Text("기업 상세", style = StockTraceType.stockName)
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item("quote") {
                 if (stock != null) QuoteSummary(stock, heart)
                 SectionStatus(content.quote, "기업 상세", { retry(DetailArea.QUOTE) })
             }
             item("chart") {
-                content.chart.data?.let { CloseChart(it) }
+                val filedOn = content.chartFiledOn
+                if (filedOn != null) {
+                    Text("공시 접수일 $filedOn", style = StockTraceType.stockName)
+                    TextButton(onClick = { selected = null; showChart(null) }) { Text("최근 30일로 돌아가기") }
+                }
+                content.chart.data?.let { CloseChart(it, filedOn) }
                 SectionStatus(content.chart, "종가 차트", { retry(DetailArea.CHART) })
             }
             item("reports-title") { DetailHeading("임원·주요주주 거래 내역") }
@@ -69,11 +82,13 @@ internal fun StockDetail(code: String, state: StockDetailState, onOpened: (Strin
                 }
                 val reports = page?.items.orEmpty()
                 if (reports.isNotEmpty()) item("holding-changes") {
-                    HoldingChanges(reports.take(2), selected) { selected = it }
+                    HoldingChanges(reports.take(2), selected) { receipt ->
+                        selectReport(receipt, reports.first { it.report.receiptNo == receipt }.report.filedOn)
+                    }
                 }
                 items(reports.take(visible), key = { "report-" + it.report.receiptNo }) { report ->
                     val receipt = report.report.receiptNo
-                    DisclosureCard(report, receipt == selected) { selected = receipt }
+                    DisclosureCard(report, receipt == selected) { selectReport(receipt, report.report.filedOn) }
                 }
                 item("more-reports") { PageButton(page, visible, section, "공시 더 보기") {
                     if (visible >= reports.size) more(DetailArea.DISCLOSURES)
@@ -94,7 +109,7 @@ internal fun StockDetail(code: String, state: StockDetailState, onOpened: (Strin
                 }
                 items(rows.take(visible), key = { "${it.receiptNo}-${it.rowNo}" }) { row ->
                     val id = "${row.receiptNo}-${row.rowNo}"
-                    RankedTradeCard(row, id == selected) { selected = id }
+                    RankedTradeCard(row, id == selected) { selectReport(id, row.filedOn) }
                 }
                 item("more-trades") { PageButton(page, visible, section, "거래 더 보기") {
                     if (visible >= rows.size) more(DetailArea.TRADES)

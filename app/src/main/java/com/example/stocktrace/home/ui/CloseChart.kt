@@ -6,7 +6,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -22,18 +21,33 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.example.stocktrace.detail.StockChart
 import com.example.stocktrace.ui.design.*
-import kotlin.math.roundToInt
+import kotlin.math.abs
 
 @Composable
-internal fun CloseChart(chart: StockChart) {
-    Text("최근 30일 종가", style = StockTraceType.stockName)
+internal fun CloseChart(chart: StockChart, filedOn: String? = null) {
+    Text(if (filedOn == null) "최근 30일 종가" else "접수일 전후 종가", style = StockTraceType.stockName)
     Note("${chart.from} ~ ${chart.to} · 거래일 기준")
     val points = chart.points
+    if (filedOn != null) {
+        Note("점선은 공시 접수일을 표시해요.")
+        val before = points.lastOrNull { it.date < filedOn }
+        val onDate = points.firstOrNull { it.date == filedOn }
+        val after = points.firstOrNull { it.date > filedOn }
+        Note(before?.let { "접수 전 · ${it.date} · ${it.priceKrw.grouped()}원" } ?: "접수 전 종가 · 자료 없음")
+        Note("접수일 종가 · " + (onDate?.let { "${it.priceKrw.grouped()}원" } ?: "자료 없음"))
+        Note(after?.let { "접수 후 · ${it.date} · ${it.priceKrw.grouped()}원" } ?: "접수 후 종가 · 자료 없음")
+    }
     if (points.isEmpty()) {
         Note("이 기간에 제공된 종가가 없어요.")
         return
     }
-    var index by rememberSaveable(chart.from, chart.to, points.size) { mutableIntStateOf(points.lastIndex) }
+    // A non-trading filing date gets an axis position, never a synthetic price.
+    val axis = remember(points, filedOn) { (points.map { it.date } + listOfNotNull(filedOn)).distinct().sorted() }
+    val positions = remember(points, axis) { points.map { axis.binarySearch(it.date) } }
+    var index by remember(chart, filedOn) {
+        val initial = filedOn?.let { day -> points.indexOfLast { it.date <= day }.coerceAtLeast(0) }
+        mutableIntStateOf(initial ?: points.lastIndex)
+    }
     val current = points[index]
     val low = points.minOf { it.priceKrw }
     val high = points.maxOf { it.priceKrw }
@@ -57,18 +71,19 @@ internal fun CloseChart(chart: StockChart) {
                         Key.DirectionRight -> { index = (index + 1).coerceAtMost(points.lastIndex); true }
                         else -> false
                     }
-                }.focusable().pointerInput(points) {
+                }.focusable().pointerInput(points, axis) {
                     detectTapGestures { tap ->
                         val inset = 5.dp.toPx()
                         val fraction = ((tap.x - inset) / (size.width - 2 * inset).coerceAtLeast(1f)).coerceIn(0f, 1f)
-                        index = (fraction * points.lastIndex).roundToInt()
+                        index = positions.indices.minBy { abs(positions[it] - fraction * axis.lastIndex) }
                     }
                 }) {
                 val pad = 5.dp.toPx()
                 val width = (size.width - 2 * pad).coerceAtLeast(0f)
                 val height = size.height - 2 * pad
+                fun xAt(position: Int) = if (axis.size == 1) size.width / 2 else pad + width * position / axis.lastIndex
                 val coordinates = points.mapIndexed { i, point ->
-                    val x = if (points.size == 1) size.width / 2 else pad + width * i / points.lastIndex
+                    val x = xAt(positions[i])
                     val y = if (high == low) size.height / 2 else
                         pad + height * ((high - point.priceKrw).toDouble() / (high - low)).toFloat()
                     Offset(x, y)
@@ -87,13 +102,19 @@ internal fun CloseChart(chart: StockChart) {
                     close()
                 }
                 drawPath(fill, Brush.verticalGradient(listOf(accent.copy(alpha = .12f), accent.copy(alpha = .01f))))
+                filedOn?.let { day ->
+                    val x = xAt(axis.binarySearch(day))
+                    drawLine(StockTraceColors.selectedText, Offset(x, pad), Offset(x, size.height - pad),
+                        strokeWidth = 1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                            floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
+                }
                 drawPath(line, accent, style = Stroke(width = 2.dp.toPx()))
                 coordinates.forEach { drawCircle(accent, 1.8.dp.toPx(), it) }
                 drawCircle(StockTraceColors.selectedText, 4.dp.toPx(), coordinates[index])
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val measure = rememberTextMeasurer()
-                val labels = listOf(points.first().date, points.last().date).distinct()
+                val labels = listOf(axis.first(), axis.last()).distinct()
                 val required = labels.sumOf { measure.measure(AnnotatedString(it), StockTraceType.supporting).size.width }
                 val short = labels.size > 1 && with(LocalDensity.current) { required.toDp() + 8.dp > maxWidth }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

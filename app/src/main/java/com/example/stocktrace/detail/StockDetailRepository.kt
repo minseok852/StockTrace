@@ -9,8 +9,8 @@ import java.net.URLEncoder
 internal class StockDetailRepository(private val api: AccountStocks) {
     suspend fun quote(code: String) = api.detail(code)
 
-    suspend fun chart(code: String): StockChart {
-        val response = api.request("/stocks/$code/chart")
+    suspend fun chart(code: String, filedOn: String?): StockChart {
+        val response = api.request("/stocks/$code/chart" + (filedOn?.let { "?filedOn=" + URLEncoder.encode(it, "UTF-8") } ?: ""))
         require(response.required("stockCode") == code)
         val period = response.getAsJsonObject("period")
         val points = response.getAsJsonArray("points").map {

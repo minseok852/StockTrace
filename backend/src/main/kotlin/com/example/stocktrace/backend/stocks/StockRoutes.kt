@@ -30,10 +30,20 @@ internal fun serveStocks(exchange: HttpExchange, store: StockStore): Boolean {
         val value = if (parts.isEmpty()) {
             store.page(StockQuery.parse(params)) ?: throw StockDataUnavailable()
         } else {
-            require(params.isEmpty())
+            val isChart = parts.size == 2
+            require(params.isEmpty() || (isChart && params.keys == setOf("filedOn")))
+            val today = LocalDate.now(stockZone)
+            val filedOn = params["filedOn"]?.let {
+                require(it.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")))
+                val date = try { LocalDate.parse(it) } catch (e: java.time.format.DateTimeParseException) {
+                    throw IllegalArgumentException(e)
+                }
+                require(date.year > 0 && date <= today)
+                date
+            }
             val code = requireStockCode(parts.first())
-            val catalog = store.current() ?: throw StockDataUnavailable()
-            if (parts.size == 1) catalog.detail(code) else catalog.chart(code, LocalDate.now(stockZone))
+            if (isChart) store.chart(code, today, filedOn)
+            else (store.current() ?: throw StockDataUnavailable()).detail(code)
         }
         if (value == null) exchange.error(404, "NOT_FOUND", "등록된 종목을 찾을 수 없습니다.")
         else exchange.respond(200, value)

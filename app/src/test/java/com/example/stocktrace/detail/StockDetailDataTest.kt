@@ -53,6 +53,32 @@ class StockDetailDataTest {
         }
     }
 
+    @Test fun chartTracksSelectedFilingAndReturnsToRecentCloses() {
+        val failureCount = AtomicInteger()
+        val path = "/stocks/$code/chart"
+        val selected = "$path?filedOn=2026-09-21"
+        testServer({ url ->
+            when {
+                url == selected && failureCount.getAndIncrement() == 0 -> 503 to "{}"
+                url == path || url == selected -> 200 to """{"stockCode":"005930","period":$period,
+                    "source":"금융위","status":"UNAVAILABLE","points":[]}"""
+                else -> 404 to "{}"
+            }
+        }) { actions, requests ->
+            actions.open(code)
+            actions.state.first { it.chart.data != null }
+            actions.showChart("2026-09-21")
+            actions.state.first { it.chart.failure?.httpStatus == 503 }
+            actions.retry(DetailArea.CHART)
+            actions.state.first { it.chart.data != null && it.chartFiledOn == "2026-09-21" }
+            actions.showChart("2026-09-21")
+            actions.showChart(null)
+            actions.state.first { it.chartFiledOn == null && it.chart.data != null }
+            assertEquals(2, requests.count { it == selected })
+            assertEquals(2, requests.count { it == path })
+        }
+    }
+
     @Test fun independentQuoteIssuerReportsAndPartialAssemblyWithOnDemandMembers() {
         val attempts = AtomicInteger()
         testServer({ path ->

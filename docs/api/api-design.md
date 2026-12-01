@@ -19,7 +19,7 @@
 | 홈 최근 공시 카드 | `GET /disclosures?limit=2` | 전체 상장기업의 최신 유효 D002 접수 2건. 카드의 접수번호로 상세 이동 |
 | 홈 ‘임원들이 사고판 종목’ → 종목 상세 | `GET /insider-trades/rankings?side=BUY&limit=3&period=LATEST_COMPLETE` 또는 `side=SELL` → `GET /insider-trades` | 원문을 모두 확인한 가장 최근 연속 30일의 장내 매수액·매도액 순위. 홈에 응답의 시작일·종료일을 표시하고 상세 근거 행은 같은 종료일을 사용한다. |
 | 검색창 진입, 기업명·코드 입력 | `GET /stocks`, `GET /stocks?q=삼성전자` | 조회 가능한 종목, 검색 결과 총건수, 종목별 가격과 기준 시각. ‘최근 공시한 기업’ 진입 화면은 최근 공시 응답을 기업별로 한 번씩 표시 |
-| 종목 상세, 가격 차트, 임원 거래 공시 | `GET /stocks/{stockCode}`, `GET /stocks/{stockCode}/chart`, `GET /disclosures?stockCode=005930` | 최근 30일의 거래일별 종가를 날짜순으로 표시한다. 공시 막대와 카드는 같은 접수번호로 이동한다. |
+| 종목 상세, 가격 차트, 임원 거래 공시 | `GET /stocks/{stockCode}`, `GET /stocks/{stockCode}/chart`, `GET /disclosures?stockCode=005930` | 최근 30일의 거래일별 종가를 날짜순으로 표시한다. 공시 막대나 카드를 누르면 해당 접수일을 표시하고 수신된 전후 종가를 비교한다. |
 | 주식 추적 → 기업 → 보유량 변화 또는 거래 유형 | `GET /disclosures?days=30&direction=ALL`, `GET /insider-trades?days=30&tradeType=ALL` | 상단 건수와 증감 목록은 보고서 단위, 거래 유형 목록은 원문 변동 행 단위. 6절 참조 |
 | 주식 추적 → 국회의원, 기업 상세 → 의원 목록 | 연도 선택 후 `/assembly` 아래의 정당·종목·의원 조회 | 공개 당시 소속과 본인 명의 보유분으로 양방향 탐색. 신고 상세는 가족 신고를 별도로 표시한다. 7절 참조 |
 | 공시 상세, 원문 보기 | `GET /disclosures/{receiptNo}` | 보고자·직책, 직전·이번 보유량, 변동 행, 단가와 시세의 비교, 원문 URL |
@@ -129,7 +129,7 @@
 | 종목 순위 | `sort=GAINERS / LOSERS / VOLUME / MOST_FAVORITED / MOST_VIEWED`. 대상은 전체 상장 주식이다. 상승은 양수 등락률 내림차순, 하락은 음수 등락률 오름차순, 거래량은 해당 거래일 누적 주수 내림차순이다. 해당 지표가 없는 종목은 그 순위에서 제외한다. 동률은 코드 오름차순. `{ asOf, items: [{ rank, stock, favoriteCount, viewerCount }], nextCursor }`. 인기 종목은 `MOST_FAVORITED&limit=3`을 재사용한다. |
 | 조회순 집계 | 공개 `MOST_VIEWED`는 서버 기준 `(asOf − 168시간, asOf]`에 상세를 조회한 서로 다른 로그인 계정 수(`viewerCount`)를 제공한다. 1명 이상인 상장 종목을 인원 내림차순·코드 오름차순으로 나열한다. 동일 커서의 시각·순번·인원은 고정된다. 다른 정렬의 viewerCount는 null이다. |
 | 인기 순위 집계 | 홈 인기 영역과 둘러보기의 ‘관심 등록순’ 탭은 같은 순위를 쓴다. 집계 시점에 해당 종목에 하트를 남겨 둔 계정 수(`favoriteCount`) 내림차순이며 기간 제한은 없다. 하트가 1개 이상인 종목만 포함하고 동률이면 종목코드 오름차순이다. 모두 0개이면 `items=[]`, `nextCursor=null`을 반환한다. |
-| 종목 상세와 차트 | `GET /stocks/{stockCode}/chart`는 한국 날짜 기준 오늘과 직전 29일을 조회한다. 응답은 `{ stockCode, period: { from, to }, source, status, points: [{ date, priceKrw }] }`. 공급처가 종가를 제공한 거래일에만 한 점을 표시하고 날짜 오름차순으로 정렬한다. 자료가 없으면 `status=UNAVAILABLE, points=[]`다. |
+| 종목 상세와 차트 | `GET /stocks/{stockCode}/chart`는 한국 날짜 기준 오늘과 직전 29일을 조회한다. 응답은 `{ stockCode, period: { from, to }, source, status, points: [{ date, priceKrw }] }`. 공급처가 종가를 제공한 거래일에만 한 점을 표시하고 날짜 오름차순으로 정렬한다. 자료가 없으면 `status=UNAVAILABLE, points=[]`다. 선택 쿼리 `filedOn=YYYY-MM-DD`는 접수일 전후 14일(양 끝 포함, 오늘까지)로 기간을 변경한다. 미래·잘못된 날짜는 400이다. 저장된 시장 시세의 시작일 이전 구간은 서버에 공공데이터포털 키가 있으면 동일 종목의 ISIN으로 금융위 일별 시세에서 보충한다. 같은 종목·기간의 성공 조회는 12시간 재사용한다. 공급처 오류는 503으로 재시도할 수 있다. |
 
 삼성전자 시안에는 관측 가격과 다른 기준의 차트·전일 대비 예시가 섞여 있다. 실제 시세 화면은 동일 종목·거래일·가격 기준의 값으로 구성한다. 테스트용 차트는 ‘모의 데이터’로 표시한다.
 
