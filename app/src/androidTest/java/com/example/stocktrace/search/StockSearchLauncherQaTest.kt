@@ -1,7 +1,6 @@
 package com.example.stocktrace.search
 
 import android.graphics.Bitmap
-import android.accessibilityservice.AccessibilityService
 import android.view.WindowInsets
 import androidx.compose.ui.test.*
 import androidx.compose.ui.graphics.toArgb
@@ -21,6 +20,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
@@ -41,6 +41,129 @@ class StockSearchLauncherQaTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
     private val input get() = ui.onNode(hasSetTextAction())
+    private val favoriteSamples = linkedMapOf("005930" to "삼성전자", "000660" to "SK하이닉스", "005380" to "현대차")
+
+    private fun liveQuote(code: String): JSONObject =
+        URL(context.getString(R.string.account_stock_api) + "/stocks/" + code)
+            .openStream().bufferedReader().use { JSONObject(it.readText()).getJSONObject("quote") }
+
+    private fun preferredPrice(code: String) =
+        String.format(Locale.KOREA, "%,d원", liveQuote(code).getLong("priceKrw"))
+
+    private fun favoriteTab() = ui.onNode(hasText("관심 종목") and
+        SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+
+    private fun favoriteHeart(code: String, selected: Boolean): SemanticsNodeInteraction {
+        val heart = ui.onNodeWithContentDescription(code + if (selected) " 관심 해제" else " 관심 등록")
+        ui.waitUntil(15000) { runCatching { heart.assertIsEnabled() }.isSuccess }
+        if (selected) heart.assertIsOn() else heart.assertIsOff()
+        heart.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, if (selected) "등록됨" else "미등록"))
+        ui.waitUntil(5000) {
+            val pixels = heart.captureToImage().toPixelMap()
+            if (selected) pixels[pixels.width/2, pixels.height/2].toArgb() == 0xffe34864.toInt()
+            else pixels[pixels.width/2, pixels.height/2].toArgb() == 0xffffffff.toInt() &&
+                (0 until pixels.height).any { y -> (0 until pixels.width).any { x ->
+                    pixels[x,y].toArgb() == 0xff777777.toInt()
+                } }
+        }
+        return heart
+    }
+
+    @Test fun favoriteListPersistsAcrossProcessLaunchesAndRemovesTheFinalRow() {
+        val mode = InstrumentationRegistry.getArguments().getString("favoritesQa")
+        assumeTrue(mode in setOf("register", "restart", "narrow"))
+        val (auth, db) = isolatedFirebase()
+        val user = if (mode == "register") Tasks.await(auth.createUserWithEmailAndPassword(
+            "${UUID.randomUUID()}@example.test", UUID.randomUUID().toString()), 45, TimeUnit.SECONDS).user!!
+        else requireNotNull(auth.currentUser)
+        val saved = db.collection("users").document(user.uid).collection("favorites")
+        fun checkSaved(wanted: Set<String>) {
+            val docs = Tasks.await(saved.get(Source.SERVER), 15, TimeUnit.SECONDS).documents
+            assertEquals(wanted, docs.map { it.id }.toSet())
+            docs.forEach { doc ->
+                assertEquals(doc.id, doc.getString("stockCode"))
+                check(doc.getTimestamp("createdAt") != null)
+            }
+        }
+        val intent = requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+        ActivityScenario.launch<MainActivity>(intent).use {
+            awaitText("기업명 또는 종목코드 검색")
+            favoriteTab()
+            if (mode == "register") {
+                awaitText("아직 관심 종목이 없어요")
+                checkSaved(emptySet())
+                ui.onNodeWithText("종목 찾아보기").performClick()
+                val added = mutableSetOf<String>()
+                favoriteSamples.forEach { (code, name) ->
+                    input.performTextReplacement(code)
+                    input.performImeAction()
+                    awaitText(name)
+                    favoriteHeart(code, false).performClick()
+                    favoriteHeart(code, true)
+                    ui.onNodeWithText("기업 상세").assertDoesNotExist()
+                    added.add(code)
+                    checkSaved(added)
+                }
+                shot("favorites-search-selected")
+                favoriteTab()
+            }
+            checkSaved(favoriteSamples.keys)
+            favoriteSamples.forEach { (code, name) ->
+                val q = liveQuote(code)
+                awaitText(name, true)
+                awaitText(code, true)
+                awaitText(String.format(Locale.KOREA, "%,d원", q.getLong("priceKrw")))
+                awaitText(String.format(Locale.KOREA, "%+.2f%%", q.getDouble("changePercent")))
+                awaitText(String.format(Locale.KOREA, "거래량 %,d주", q.getLong("volumeShares")))
+                val bounds = favoriteHeart(code, true).getUnclippedBoundsInRoot()
+                check((bounds.right - bounds.left).value >= 48 && (bounds.bottom - bounds.top).value >= 48)
+            }
+            awaitText("2026.11.30 종가 기준")
+            shot(if (mode == "narrow") "favorites-narrow" else "favorites-filled")
+            if (mode == "narrow") {
+                val price = ui.onNodeWithText(preferredPrice("000660"), useUnmergedTree = true).getUnclippedBoundsInRoot()
+                check(price.left.value >= 0 && price.right.value <= 320 && price.right > price.left)
+            }
+            if (mode != "restart") return@use
+            ui.onNodeWithText("현대차", substring = true).performClick()
+            awaitText("기업 상세")
+            awaitText(preferredPrice("005380"))
+            ui.onNodeWithContentDescription("뒤로 가기").performClick()
+            favoriteHeart("005380", true)
+            val remaining = favoriteSamples.keys.toMutableSet()
+            for (code in listOf("005380", "000660", "005930")) {
+                favoriteHeart(code, true).performClick()
+                ui.waitUntil(10000) { ui.onAllNodesWithContentDescription("$code 관심 해제").fetchSemanticsNodes().isEmpty() }
+                remaining.remove(code)
+                ui.waitUntil(10000) { runCatching { checkSaved(remaining) }.isSuccess }
+                remaining.forEach { favoriteHeart(it, true) }
+                if (code == "005380") {
+                    ui.onNodeWithText("종목 찾아보기").performClick()
+                    input.performTextReplacement(code)
+                    input.performImeAction()
+                    awaitText("현대차")
+                    favoriteHeart(code, false)
+                    shot("favorites-search-cleared")
+                    favoriteTab()
+                }
+            }
+            awaitText("아직 관심 종목이 없어요")
+            shot("favorites-empty")
+            ui.onNodeWithText("종목 찾아보기").performClick()
+            ui.onNode(hasSetTextAction()).assertExists()
+            favoriteTab()
+            // Supported Firestore stock without a corresponding catalog or quote in the HTTP response.
+            Tasks.await(saved.document("999999").set(mapOf("stockCode" to "999999", "createdAt" to FieldValue.serverTimestamp())), 15, TimeUnit.SECONDS)
+            awaitText("999999", true)
+            for (missing in listOf("시세 미제공", "등락 미제공", "거래량 미제공", "거래일 미제공")) awaitText(missing)
+            favoriteHeart("999999", true)
+            shot("favorites-missing")
+            favoriteHeart("999999", true).performClick()
+            awaitText("아직 관심 종목이 없어요")
+            checkSaved(emptySet())
+            auth.signOut()
+        }
+    }
 
     private fun fixtureAction(action: String) {
         val connection = URL("http://127.0.0.1:18769/qa/$action").openConnection() as HttpURLConnection
@@ -233,23 +356,53 @@ class StockSearchLauncherQaTest {
         launchSearch("chooser") {
             input.performTextReplacement("000660")
             input.performImeAction()
-            awaitText("1,110,000원")
+            awaitText(preferredPrice("000660"))
             val heart = ui.onNodeWithContentDescription("000660 관심 등록")
             val before = firestoreRuleEvaluations()
             heart.assertIsOff().performClick()
             val automation = instrumentation.uiAutomation
-            val labels = listOf("Google", "Choose an account", "Sign in", "Use another account", "계정")
+            val titleBounds = android.graphics.Rect()
+            val height = context.resources.displayMetrics.heightPixels
+            var pickerImage: Bitmap? = null
             ui.waitUntil(45000) {
                 val root = automation.rootInActiveWindow
-                root?.packageName == "com.google.android.gms" &&
-                    labels.any { root.findAccessibilityNodeInfosByText(it).isNotEmpty() }
+                val title = listOf("Choose an account", "계정 선택").firstNotNullOfOrNull {
+                    root?.findAccessibilityNodeInfosByText(it)?.firstOrNull()
+                }
+                title?.getBoundsInScreen(titleBounds)
+                val visible = root?.packageName == "com.google.android.gms" && title?.isVisibleToUser == true &&
+                    titleBounds.centerY() in 1 until height * 9 / 10
+                if (visible) {
+                    val snapshot = automation.takeScreenshot()
+                    var ink = 0
+                    var paper = 0
+                    for (y in titleBounds.top.coerceAtLeast(0) until titleBounds.bottom.coerceAtMost(snapshot.height) step 3) {
+                        for (x in titleBounds.left.coerceAtLeast(0) until titleBounds.right.coerceAtMost(snapshot.width) step 3) {
+                            val red = android.graphics.Color.red(snapshot.getPixel(x, y))
+                            if (red < 65) ink++
+                            if (red > 238) paper++
+                        }
+                    }
+                    if (ink >= 12 && paper >= 80 && android.graphics.Color.red(snapshot.getPixel(3, snapshot.height / 3)) < 210) {
+                        pickerImage = snapshot
+                    } else snapshot.recycle()
+                }
+                pickerImage != null
             }
-            automation.waitForIdle(600, 8000)
             File(context.filesDir, "search-google-picker.png").outputStream().use {
-                automation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it)
+                checkNotNull(pickerImage).compress(Bitmap.CompressFormat.PNG, 100, it)
             }
-            check(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
-            ui.waitUntil(15000) { automation.rootInActiveWindow?.packageName == context.packageName }
+            automation.executeShellCommand("input tap ${titleBounds.centerX()} ${titleBounds.top / 3}").close()
+            var nextBack = android.os.SystemClock.elapsedRealtime() + 5000
+            ui.waitUntil(40000) {
+                val front = automation.rootInActiveWindow?.packageName?.toString()
+                if (android.os.SystemClock.elapsedRealtime() >= nextBack &&
+                    front in setOf("com.google.android.gms", "com.android.credentialmanager")) {
+                    automation.executeShellCommand("input keyevent KEYCODE_BACK").close()
+                    nextBack = android.os.SystemClock.elapsedRealtime() + 5000
+                }
+                front == context.packageName
+            }
             ui.waitUntil(10000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
             input.assertTextContains("000660")
             awaitText("SK하이닉스")
@@ -278,7 +431,7 @@ class StockSearchLauncherQaTest {
             launchSearch("callback") {
                 input.performTextReplacement("005380")
                 input.performImeAction()
-                awaitText("269,000원")
+                awaitText(preferredPrice("005380"))
                 ui.onNodeWithContentDescription("005380 관심 등록").assertIsOff()
                 ui.runOnIdle { session.beginLogin("005380") }
                 val user = Tasks.await(auth.createUserWithEmailAndPassword("${UUID.randomUUID()}@example.test",
@@ -315,22 +468,6 @@ class StockSearchLauncherQaTest {
             UUID.randomUUID().toString()), 45, TimeUnit.SECONDS).user!!
         val saved = db.collection("users").document(account.uid).collection("favorites")
         fun storedCodes() = Tasks.await(saved.get(Source.SERVER), 15, TimeUnit.SECONDS).documents.map { it.id }.toSet()
-        fun heart(code: String, selected: Boolean): SemanticsNodeInteraction {
-            val label = "$code 관심 " + if (selected) "해제" else "등록"
-            val h = ui.onNodeWithContentDescription(label)
-            ui.waitUntil(15000) { runCatching { h.assertIsEnabled() }.isSuccess }
-            if (selected) h.assertIsOn() else h.assertIsOff()
-            val state = if (selected) "등록됨" else "미등록"
-            h.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state))
-            val expectedColor = (if (selected) 0xFFE34864 else 0xFFFFFFFF).toInt()
-            ui.waitUntil(5000) {
-                val pixels = h.captureToImage().toPixelMap()
-                pixels[pixels.width / 2, pixels.height / 2].toArgb() == expectedColor
-            }
-            return h
-        }
-        fun favoritesTab() = ui.onNode(hasText("관심 종목") and
-            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
         val samples = linkedMapOf("000660" to "SK하이닉스", "005380" to "현대차", "035420" to "NAVER")
         val expected = mutableSetOf<String>()
         try {
@@ -343,35 +480,35 @@ class StockSearchLauncherQaTest {
                     input.performTextReplacement(code)
                     input.performImeAction()
                     awaitText(name)
-                    val emptyHeart = heart(code, false)
+                    val emptyHeart = favoriteHeart(code, false)
                     shot("empty-$code")
                     emptyHeart.performClick()
-                    heart(code, true)
+                    favoriteHeart(code, true)
                     ui.onNodeWithText("기업 상세").assertDoesNotExist()
                     shot("heart-$code")
                     expected += code
                     assertEquals(expected, storedCodes())
                 }
-                favoritesTab()
+                favoriteTab()
                 for ((code, name) in samples) {
                     awaitText("$name $code")
-                    heart(code, true)
+                    favoriteHeart(code, true)
                 }
                 shot("favorites-three")
                 ui.onNodeWithText("종목 찾아보기").performClick()
                 input.performTextReplacement("005380")
                 input.performImeAction()
                 awaitText("현대차")
-                heart("005380", true).performClick()
-                heart("005380", false)
+                favoriteHeart("005380", true).performClick()
+                favoriteHeart("005380", false)
                 shot("heart-removed")
                 expected -= "005380"
                 assertEquals(expected, storedCodes())
-                favoritesTab()
+                favoriteTab()
                 awaitText("NAVER 035420")
                 ui.onNodeWithText("현대차 005380").assertDoesNotExist()
-                heart("000660", true)
-                heart("035420", true)
+                favoriteHeart("000660", true)
+                favoriteHeart("035420", true)
                 shot("favorites-two")
             }
         } finally {
