@@ -4,6 +4,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -33,14 +34,18 @@ class StockDetailTest {
         val selected = mutableStateOf<String?>(null)
         compose.runOnUiThread {
             compose.activity.setContent {
-                HoldingChanges(items, selected.value) { selected.value = it }
+                Column {
+                    items.forEach { item ->
+                        val id = item.report.receiptNo
+                        ReportSummary(item, 3045.0, null, selected.value == id, { selected.value = id }, {})
+                    }
+                }
             }
         }
-        compose.onNodeWithText("직전 보고 대비 수량 변화").assertIsDisplayed()
-        compose.onNodeWithText("수량 미확인").assertIsDisplayed()
+        compose.onNodeWithText("미확인").assertIsDisplayed()
         compose.onNodeWithText("+3,045주").assertIsDisplayed()
         compose.onNodeWithText("−1,250주").assertIsDisplayed()
-        compose.onAllNodesWithText("0주").assertCountEquals(2)
+        compose.onNodeWithText("0주").assertIsDisplayed()
         compose.onNodeWithText("감소 보고").performClick().assertIsSelected()
         compose.runOnIdle { assertEquals("3", selected.value) }
     }
@@ -57,22 +62,25 @@ class StockDetailTest {
             StockDetail("005930", state.copy(chartFiledOn = date.value), {}, {}, {}, {}, {},
                 showChart = { date.value = it }) {}
         } }
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("2026-11-21 접수"))
-        compose.onNodeWithText("2026-11-21 접수").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("2026.11.21 접수"))
+        compose.onNodeWithText("2026.11.21 접수").performClick()
         compose.onNodeWithText("공시 접수일 2026-11-21").assertIsDisplayed()
         compose.onNodeWithText("접수 전 · 2026-11-20 · 1,200원").assertIsDisplayed()
         compose.onNodeWithText("접수일 종가 · 자료 없음").assertIsDisplayed()
         compose.onNodeWithText("접수 후 · 2026-11-23 · 1,350원").assertIsDisplayed()
-        compose.onNodeWithText("최근 30일로 돌아가기").performClick()
-        compose.onNodeWithText("최근 30일 종가").assertIsDisplayed()
+        compose.onNodeWithText("7일로 돌아가기").performClick()
+        compose.onNodeWithText("7일").assertIsSelected()
     }
 
     @Test fun chartNavigatesOnlySuppliedTradingDates() {
         val history = StockChart("2026-11-01", "2026-11-30", "검증 시세", "AVAILABLE",
             listOf(ClosePoint("2026-11-20", 1250), ClosePoint("2026-11-23", 1250)))
-        compose.runOnUiThread { compose.activity.setContent { CloseChart(history) } }
+        compose.runOnUiThread { compose.activity.setContent {
+            val selected = androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+            CloseChart(history, null, "2026-12-01", selected.value) { selected.value = it }
+        } }
         val chart = compose.onNodeWithContentDescription("거래일별 종가 차트, 2개 거래일")
-        val endDate = compose.onNodeWithText("2026-11-23").getUnclippedBoundsInRoot()
+        val endDate = compose.onNodeWithText("11.23 월").getUnclippedBoundsInRoot()
         assertTrue(endDate.right <= chart.getUnclippedBoundsInRoot().right)
         chart.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2026-11-23, 1,250원"))
         val previous = chart.fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == "이전 거래일" }
@@ -82,10 +90,13 @@ class StockDetailTest {
 
     @Test fun wideReportCardAlignsUnitPriceWithItsTrailingInset() {
         val report = RecentDisclosure("receipt", "2026-11-25", "005930", "검증 기업", "보고자", "임원", false, 1200, "INCREASE")
-        val row = TradePreview(1, "장내매수", "2026-11-23", 1200, 230000.toBigDecimal())
+        val row = ReceiptTrade(1, "2026-11-23", "보통주", "장내매수", 1200, 230000.toBigDecimal())
         compose.runOnUiThread {
             compose.activity.setContent {
-                Box(Modifier.width(379.dp).testTag("card")) { DisclosureCard(IssuerDisclosure(report, listOf(row), 1), false) {} }
+                Box(Modifier.width(379.dp).testTag("card")) {
+                    ReportSummary(IssuerDisclosure(report, emptyList(), 1), 1200.0,
+                        HomeSection(data = ReceiptTransactions(report.receiptNo, listOf(row))), false, {}, {})
+                }
             }
         }
         val edge = compose.onNodeWithTag("card").getUnclippedBoundsInRoot().right
@@ -136,9 +147,66 @@ class StockDetailTest {
         compose.runOnIdle { assertEquals(0, calls) }
         compose.onNodeWithText("다시 시도").performClick()
         compose.onNodeWithText("1,200원").assertIsDisplayed()
-        compose.onNodeWithText("2026-11-25 종가 기준").assertIsDisplayed()
+        compose.onNodeWithText("2026.11.25 종가 기준").assertIsDisplayed()
         compose.runOnIdle { revision.value = "갱신" }
         compose.onNodeWithText("갱신").assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, calls) }
+    }
+
+    @Test fun selectingDayChangesHeaderAndPendingTodayHasNoPrice() {
+        val today = koreanToday()
+        val history = StockChart("2020-01-01", today, "검증", "AVAILABLE",
+            listOf(ClosePoint("2020-01-02", 950), ClosePoint("2020-01-03", 1200)))
+        val stock = AccountStock("005930", "검증 기업", 1200, "2020-01-03", changeKrw = 250, volumeShares = 12)
+        val state = StockDetailState(stock.code, quote = HomeSection(data = stock), chart = HomeSection(data = history))
+        compose.runOnUiThread { compose.activity.setContent {
+            StockDetail(stock.code, state, {}, {}, {}, {}, {}) {}
+        } }
+        compose.onNodeWithText("1,200원").assertIsDisplayed()
+        compose.onNodeWithText("01.02 목").performClick()
+        compose.onNodeWithText("950원").assertIsDisplayed()
+        compose.onNodeWithText("거래량 12주").assertDoesNotExist()
+        compose.onNodeWithText(today.monthDay() + " 오늘").performClick()
+        compose.onNodeWithText("950원").assertDoesNotExist()
+        compose.onAllNodesWithText("종가 대기").assertCountEquals(2)
+    }
+
+    @Test fun expandingReceiptShowsAllRowsThenCollapsingKeepsSummary() {
+        val report = RecentDisclosure("receipt", "2026-09-21", "005380", "검증 기업", "검증자", null, false, 35, "INCREASE")
+        val rows = (1..11).map { number -> ReceiptTrade(number, "2026-09-04", "우선주", "장내매수", 1, (1000 + number).toBigDecimal()) }
+        val state = StockDetailState("005380",
+            receipts = mapOf("receipt" to HomeSection(data = ReceiptTransactions("receipt", rows))),
+            disclosures = HomeSection(data = DetailPage(listOf(IssuerDisclosure(report, emptyList(), 11)), null, 1)))
+        compose.runOnUiThread { compose.activity.setContent { StockDetail("005380", state, {}, {}, {}, {}, {}) {} } }
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToNode(hasText("거래 더 보기"))
+        compose.onNodeWithText("주당 1,001~1,011원").assertExists()
+        compose.onNodeWithText("거래 더 보기").performClick()
+        list.performScrollToNode(hasText("주당 1,011원"))
+        compose.onNodeWithText("주당 1,011원").assertExists()
+        list.performScrollToNode(hasText("거래 접기"))
+        compose.onNodeWithText("거래 접기").performClick()
+        compose.onNodeWithText("주당 1,011원").assertDoesNotExist()
+    }
+
+    @Test fun uncoveredStockAndVerifiedZeroAreSeparateFromRetryableFailure() {
+        val unavailable = AssemblyHolding(2026, "2025-12-31", "EXAMPLE", "UNAVAILABLE", null, null, emptyList())
+        val section = mutableStateOf(HomeSection(data = unavailable))
+        var retries = 0
+        compose.runOnUiThread { compose.activity.setContent {
+            StockDetail("005380", StockDetailState("005380", assembly = section.value), {}, {}, {
+                assertEquals(DetailArea.ASSEMBLY, it)
+                retries++
+            }, {}, {}) {}
+        } }
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToNode(hasText("공개된 자료에서 이 종목의 보유 신고를 찾지 못했어요."))
+        compose.onNodeWithText("다시 시도").assertDoesNotExist()
+        compose.runOnIdle { section.value = HomeSection(data = unavailable.copy(coverage = "COMPLETE", holderCount = 0)) }
+        list.performScrollToNode(hasText("해당 연도에 본인 보유를 신고한 의원이 없어요."))
+        compose.runOnIdle { section.value = HomeSection(failure = HomeFailure(503)) }
+        list.performScrollToNode(hasText("다시 시도"))
+        compose.onNodeWithText("다시 시도").performClick()
+        compose.runOnIdle { assertEquals(1, retries) }
     }
 }

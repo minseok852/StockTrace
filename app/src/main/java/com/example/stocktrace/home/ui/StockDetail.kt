@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import com.example.stocktrace.R
@@ -23,7 +24,9 @@ import com.example.stocktrace.ui.design.*
 @Composable
 internal fun StockDetail(code: String, state: StockDetailState, onOpened: (String) -> Unit, back: () -> Unit,
                          retry: (DetailArea) -> Unit, more: (DetailArea) -> Unit, openMembers: () -> Unit,
-                         showChart: (String?) -> Unit = {}, heart: @Composable (String) -> Unit) {
+                         showChart: (String?) -> Unit = {}, showChartDays: (Int) -> Unit = {},
+                         loadReceipt: (String) -> Unit = {}, retryReceipt: (String) -> Unit = {},
+                         heart: @Composable (String) -> Unit) {
     val content = state.takeIf { it.code == code } ?: StockDetailState(code)
     var recorded by rememberSaveable(code) { mutableStateOf(false) }
     val stock = content.quote.data
@@ -35,13 +38,20 @@ internal fun StockDetail(code: String, state: StockDetailState, onOpened: (Strin
     }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val today = koreanToday()
+    val filedOn = content.chartFiledOn
+    val chart = content.chart.data
+    var selectedDate by rememberSaveable(code, content.chartDays, filedOn) { mutableStateOf<String?>(null) }
+    val date = selectedDate ?: filedOn ?: chart?.points?.lastOrNull()?.date?.takeIf { stock?.price != null }
+    val point = chart?.points?.find { it.date == date }
+    var expanded by rememberSaveable(code, content.side, content.to) { mutableStateOf(false) }
     var selected by rememberSaveable(code, content.side, content.to) { mutableStateOf<String?>(null) }
     fun selectReport(id: String, filedOn: String) {
         selected = id
         showChart(filedOn)
-        scope.launch { list.scrollToItem(1) }
+        scope.launch { list.scrollToItem(0) }
     }
-    var visible by rememberSaveable(code, content.side, content.to) { mutableIntStateOf(2) }
+    var visible by rememberSaveable(code, content.side, content.to) { mutableIntStateOf(3) }
     var showMembers by rememberSaveable(code) { mutableStateOf(false) }
     LaunchedEffect(showMembers, content.assembly.data) {
         if (showMembers && (content.assembly.data?.holderCount ?: 0) > 0) openMembers()
@@ -55,16 +65,18 @@ internal fun StockDetail(code: String, state: StockDetailState, onOpened: (Strin
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item("quote") {
-                if (stock != null) QuoteSummary(stock, heart)
+                if (stock != null) QuoteSummary(stock, date, point, date == today && filedOn == null && chart?.to == today, heart)
                 SectionStatus(content.quote, "기업 상세", { retry(DetailArea.QUOTE) })
             }
             item("chart") {
-                val filedOn = content.chartFiledOn
                 if (filedOn != null) {
                     Text("공시 접수일 $filedOn", style = StockTraceType.stockName)
-                    TextButton(onClick = { selected = null; showChart(null) }) { Text("최근 30일로 돌아가기") }
+                    TextButton(onClick = { selected = null; showChart(null) }) { Text("${periodLabel(content.chartDays)}로 돌아가기") }
                 }
-                content.chart.data?.let { CloseChart(it, filedOn) }
+                HeaderPair(if (filedOn == null) "거래일별 종가" else "접수일 전후 종가",
+                    chart?.let { it.from.monthDay() + "–" + it.to.monthDay() + " · 단위 원" }.orEmpty())
+                if (filedOn == null) PeriodTabs(content.chartDays, showChartDays)
+                chart?.let { CloseChart(it, filedOn, today, date) { chosen -> selectedDate = chosen } }
                 SectionStatus(content.chart, "종가 차트", { retry(DetailArea.CHART) })
             }
             item("reports-title") { DetailHeading("임원·주요주주 거래 내역") }
@@ -75,20 +87,40 @@ internal fun StockDetail(code: String, state: StockDetailState, onOpened: (Strin
                 item("reports-status") {
                     page?.let {
                         if (it.items.isEmpty()) Note("이 기업에 등록된 공시가 없어요.")
-                        else Note(listOfNotNull("공시 이력", it.total?.let { total -> "${total.grouped()}건" },
-                            "접수일 기준").joinToString(" · "))
+                        else HeaderPair("직전 보고 대비 보유량 변화", it.total?.let { total -> "공시 ${total.grouped()}건" }.orEmpty())
                     }
                     SectionStatus(section, "기업 공시", { retry(DetailArea.DISCLOSURES) })
                 }
                 val reports = page?.items.orEmpty()
-                if (reports.isNotEmpty()) item("holding-changes") {
-                    HoldingChanges(reports.take(2), selected) { receipt ->
-                        selectReport(receipt, reports.first { it.report.receiptNo == receipt }.report.filedOn)
+                val shown = reports.take(visible)
+                val maximum = shown.maxOfOrNull { kotlin.math.abs(it.report.holdingDeltaShares?.toDouble() ?: 0.0) } ?: 0.0
+                items(shown, key = { "report-" + it.report.receiptNo }) { report ->
+                    val receipt = report.report.receiptNo
+                    LaunchedEffect(receipt) { loadReceipt(receipt) }
+                    ReportSummary(report, maximum, content.receipts[receipt], receipt == selected,
+                        { selectReport(receipt, report.report.filedOn) }, { retryReceipt(receipt) })
+                }
+                if (shown.isNotEmpty()) item("toggle-rows") {
+                    Box(Modifier.fillMaxWidth().background(StockTraceColors.card, StockTraceShapes.card)
+                        .open { expanded = !expanded }.semantics { stateDescription = if (expanded) "펼쳐짐" else "접힘" }
+                        .heightIn(min = StockTraceLayout.touchTarget), contentAlignment = Alignment.Center) {
+                        Text(if (expanded) "거래 접기" else "거래 더 보기", style = StockTraceType.actionLabel)
                     }
                 }
-                items(reports.take(visible), key = { "report-" + it.report.receiptNo }) { report ->
-                    val receipt = report.report.receiptNo
-                    DisclosureCard(report, receipt == selected) { selectReport(receipt, report.report.filedOn) }
+                if (expanded) shown.forEach { disclosure ->
+                    val receipt = disclosure.report.receiptNo
+                    val transactions = content.receipts[receipt]
+                    item("rows-$receipt") {
+                        LaunchedEffect(receipt) { loadReceipt(receipt) }
+                        Column(Modifier.padding(horizontal = 12.dp)) {
+                            Text(disclosure.report.filedOn.replace('-', '.') + " 접수 · " +
+                                (disclosure.report.reporterName ?: "보고자 미확인"), style = StockTraceType.optionLabel)
+                            ReceiptStatus(transactions) { retryReceipt(receipt) }
+                        }
+                    }
+                    items(transactions?.data?.rows.orEmpty(), key = { "row-$receipt-${it.rowNo}" }) { trade ->
+                        ReceiptRow(trade)
+                    }
                 }
                 item("more-reports") { PageButton(page, visible, section, "공시 더 보기") {
                     if (visible >= reports.size) more(DetailArea.DISCLOSURES)
@@ -148,7 +180,8 @@ internal fun StockDetail(code: String, state: StockDetailState, onOpened: (Strin
 }
 
 @Composable
-private fun QuoteSummary(stock: AccountStock, heart: @Composable (String) -> Unit) {
+private fun QuoteSummary(stock: AccountStock, date: String?, point: ClosePoint?, pending: Boolean,
+                         heart: @Composable (String) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         StockLogo(stock.code, stock.name)
         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
@@ -158,12 +191,18 @@ private fun QuoteSummary(stock: AccountStock, heart: @Composable (String) -> Uni
         heart(stock.code)
     }
     Spacer(Modifier.height(12.dp))
+    if (date != null && (date != stock.tradingDate || point == null || stock.price != point.priceKrw)) {
+        Note(date.replace('-', '.') + if (point != null) " 종가 기준" else "")
+        Text(point?.let { "${it.priceKrw.grouped()}원" } ?: if (pending) "종가 대기" else "종가 미제공",
+            style = StockTraceType.detailPrice)
+        return
+    }
     if (stock.price == null) {
         Note("시세를 아직 받지 못했어요")
         Text("시세 미제공", style = StockTraceType.stateTitle)
         return
     }
-    stock.tradingDate?.let { Note("$it 종가 기준") }
+    stock.tradingDate?.let { Note(it.replace('-', '.') + " 종가 기준") }
     Text(stock.price.grouped() + "원", style = StockTraceType.detailPrice)
     val change = stock.changeKrw
     val rate = stock.changePercent
@@ -187,7 +226,8 @@ private fun AssemblySummary(holding: AssemblyHolding) {
         style = StockTraceType.supporting, color = StockTraceColors.selectedText)
     if (holding.coverage == "PARTIAL") Note("확인된 자료 기준 · 일부 자료 미확인")
     when {
-        holding.coverage == "UNAVAILABLE" || holding.holderCount == null -> Note("해당 연도 보유 자료를 확인할 수 없어요.")
+        holding.coverage == "UNAVAILABLE" && holding.year != null -> Note("공개된 자료에서 이 종목의 보유 신고를 찾지 못했어요.")
+        holding.holderCount == null -> Note("해당 연도 보유 자료를 확인할 수 없어요.")
         holding.holderCount == 0 && holding.coverage == "COMPLETE" -> Note("해당 연도에 본인 보유를 신고한 의원이 없어요.")
         holding.holderCount == 0 -> Note("확인된 본인 보유 신고가 없어요.")
         else -> {
