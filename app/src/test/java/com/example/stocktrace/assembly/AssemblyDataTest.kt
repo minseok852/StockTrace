@@ -222,6 +222,24 @@ class AssemblyDataTest {
         assertNull(section.data)
     }
 
+    @Test fun onlyServerConfirmedPreviousRowsKeepTheirPresenceAcrossApiVersions() = serve({ path ->
+        val template = """{"stockName":"종목","relationship":"SELF","previousShares":320,"shares":null,"comparisonStatus":"UNKNOWN"}"""
+        val rows = listOf("CURRENT","PREVIOUS_ONLY","UNKNOWN","FUTURE",null).map {
+            if (it == null) template else template.dropLast(1) + ""","reportPresence":"$it"}"""
+        }
+        if (path == "/assembly/years") 200 to years else 200 to """{$current,"memberId":"selected","name":"표본",
+            "reportStatus":"LINKED","items":[${rows.joinToString(",")}]}"""
+    }) { a, _ ->
+        a.start()
+        a.state.first { it.year != null }
+        val query = AssemblyQuery.Holdings("selected")
+        a.load(query)
+        val rows = (a.finished(query).data as AssemblyResult.Holdings).items
+        assertEquals(listOf(ReportPresence.CURRENT, ReportPresence.PREVIOUS_ONLY, ReportPresence.UNKNOWN,
+            ReportPresence.UNKNOWN, ReportPresence.UNKNOWN), rows.map { it.reportPresence })
+        assertTrue(rows.all { it.previousShares == 320L && it.shares == null && it.deltaShares == null })
+    }
+
     @Test fun officialPartyStocksAppendAtOriginalYearAndLastPageRemainsCached() {
         val official = current.replace("EXAMPLE","OFFICIAL")
         val samsung = """{"stockCode":"005930","stockName":"삼성전자","holderCount":2,"shares":1920,"previousShares":1680,"deltaShares":null}"""

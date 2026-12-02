@@ -67,9 +67,11 @@ internal class AssemblyRepository(private val api: AccountStocks) {
                 val member = member(body)
                 require(member.memberId == query.memberId)
                 val source = verifiedDeclarationSource(year.dataMode, member.reportStatus, body.text("sourceUrl"))
-                AssemblyResult.Holdings(member, body.int("previousYear"), source, rows.map {
-                    DeclaredHolding(it.text("stockCode"), it.required("stockName"), it.required("relationship"),
-                        it.long("previousShares"), it.long("shares"), it.long("deltaShares"), it.required("comparisonStatus"))
+                AssemblyResult.Holdings(member, body.int("previousYear"), source, rows.map { row ->
+                    val presence = row.text("reportPresence")
+                    DeclaredHolding(row.text("stockCode"), row.required("stockName"), row.required("relationship"),
+                        row.long("previousShares"), row.long("shares"), row.long("deltaShares"), row.required("comparisonStatus"),
+                        ReportPresence.entries.find { it.name == presence } ?: ReportPresence.UNKNOWN)
                 })
             }
         }
