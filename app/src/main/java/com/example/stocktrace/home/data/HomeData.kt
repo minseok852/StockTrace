@@ -53,6 +53,12 @@ private suspend fun signedInIdToken(context: Context): String? {
 }
 
 internal class StatusException(val status: Int, val code: String?) : IOException()
+internal fun Exception.requestFailure() = when (this) {
+    is StatusException -> HomeFailure(status, code)
+    is IOException -> HomeFailure(code = "NETWORK_ERROR")
+    else -> HomeFailure(code = "INVALID_RESPONSE")
+}
+
 internal suspend fun readHomeResponse(url: String) = requestHome(url, null)
 
 internal suspend fun postStockView(url: String, idToken: String) {

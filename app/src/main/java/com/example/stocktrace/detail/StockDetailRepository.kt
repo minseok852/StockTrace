@@ -69,7 +69,7 @@ internal class StockDetailRepository(private val api: AccountStocks) {
         require(response.required("stockCode") == code && response.get("year").asInt == year)
         return AssemblyHolding(year, response.required("referenceDate"), response.required("dataMode"),
             response.required("coverage"), response.int("holderCount"), response.long("shares"),
-            response.rows().map { PartyHolding(it.required("partyId"), it.required("partyName"), it.int("holderCount"), it.long("shares")) })
+            response.rows().map(::partyHolding))
     }
 
     suspend fun members(code: String, assembly: AssemblyHolding, cursor: String?): DetailPage<StockMember> {
@@ -83,6 +83,9 @@ internal class StockDetailRepository(private val api: AccountStocks) {
 
     private fun paging(cursor: String?) = "&limit=20" + (cursor?.let { "&cursor=" + URLEncoder.encode(it, "UTF-8") } ?: "")
 }
+
+internal fun partyHolding(row: JsonObject) =
+    PartyHolding(row.required("partyId"), row.required("partyName"), row.int("holderCount"), row.long("shares"))
 
 internal fun issuerDisclosure(row: JsonObject): IssuerDisclosure {
     val preview = row.getAsJsonArray("tradePreview").map {

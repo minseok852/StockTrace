@@ -154,7 +154,7 @@ class TrackingDataTest {
             when {
                 path.startsWith("/disclosures?") -> if (countsAttempts.incrementAndGet() == 1) 503 to "{}"
                     else 200 to page(reports = true)
-                "cursor=" in path -> 200 to page(trade.replace("\"rowNo\":1", "\"rowNo\":2"))
+                "cursor=" in path -> 200 to page(trade + "," + trade.replace("\"rowNo\":1", "\"rowNo\":2"))
                 else -> 200 to page(trade, "p+/")
             }
         }) { actions, paths ->
@@ -187,7 +187,7 @@ class TrackingDataTest {
                     """{"total":4,"increase":1,"decrease":1,"unchanged":1,"unknown":1}""")
                 path == all -> 200 to page(reports.take(2).joinToString(","), "report+/", true)
                 path == "$all&cursor=report%2B%2F" -> if (attempts.getAndIncrement() == 0) 503 to "{}"
-                    else 200 to page(reports.drop(2).joinToString(","), reports = true)
+                    else 200 to page(reports.drop(1).joinToString(","), reports = true)
                 path.startsWith("/insider-trades?") -> {
                     val rowNo = when {
                         "cursor=t1" in path -> 2
@@ -211,7 +211,7 @@ class TrackingDataTest {
             val failed = actions.state.first { it.allReports?.failure?.httpStatus == 503 }
             assertEquals(2, failed.allReports!!.data!!.items.size)
             actions.retryReports()
-            val full = actions.state.first { it.allReports?.data?.items?.size == 4 }
+            val full = actions.state.first { it.allReports?.data?.nextCursor == null && it.allReports?.loading == false }
             val result = full.allReports!!.data!!.items.map { (it as TrackingItem.Report).disclosure.report }
             assertEquals(full.summary.data!!.total, result.size)
             assertEquals(ids, result.map { it.receiptNo })
