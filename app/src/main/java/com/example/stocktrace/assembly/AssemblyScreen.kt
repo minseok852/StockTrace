@@ -42,6 +42,7 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
     LaunchedEffect(actions) { actions.start() }
     var byStock by rememberSaveable { mutableStateOf(false) }
     val year = state.year
+    val badge = assemblyModeBadge(year?.dataMode)
     key(year?.year) {
         var path by rememberSaveable { mutableStateOf(arrayListOf<HoldingPage>()) }
         val scrollPages = rememberSaveableStateHolder()
@@ -86,7 +87,7 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
                             Text("공개 연도", style = StockTraceType.actionLabel)
-                            year?.let { ModeLabel(it) }
+                            if (badge != null) ModeLabel(badge)
                         }
                     }
                     val years = state.years.data
@@ -125,7 +126,7 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                                 Modifier.semantics { heading() }, style = StockTraceType.stockName)
                         }
                     }
-                    item { ModeLabel(year) }
+                    if (badge != null) item { ModeLabel(badge) }
                     if (page.view != HoldingView.MEMBER) item {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (page.view == HoldingView.PARTY) PartyLogo(page.id) else StockLogo(page.id, page.name)
@@ -212,8 +213,8 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
 }
 
 @Composable
-private fun ModeLabel(year: AssemblyYear) {
-    Text(if (year.dataMode == "EXAMPLE") "예시 데이터" else "공식 자료",
+private fun ModeLabel(label: String) {
+    Text(label,
         Modifier.background(StockTraceColors.selectedBackground, StockTraceShapes.badge)
             .padding(horizontal = 8.dp, vertical = 3.dp),
         style = StockTraceType.supporting, color = StockTraceColors.selectedText)
