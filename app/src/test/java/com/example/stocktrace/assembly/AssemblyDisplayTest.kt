@@ -29,6 +29,23 @@ class AssemblyDisplayTest {
         assertEquals("소속 의원", year.copy(dataMode = "EXAMPLE").partyMembersLabel)
     }
 
+    @Test fun personalPagesAndAnnualVolumesUseTheSelectedYearAndDeclarationMode() {
+        val year = AssemblyYear(2026, "2025-12-31", "OFFICIAL")
+        val download = "https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do"
+        val volume = "$download?controlNo=187346&fileNum=3"
+        val oldVolume = "$download?controlNo=168626&fileNum=3"
+        assertEquals("$volume#page=81", year.declarationSource("LINKED", "$volume#page=81"))
+        assertEquals(null, year.declarationSource("LINKED", volume))
+        assertEquals(null, year.declarationSource("LINKED", "$oldVolume#page=10"))
+        assertEquals(null, year.declarationSource("LINKED", null))
+        assertEquals(volume, year.declarationSource("UNLINKED", "$volume#page=81"))
+        assertEquals(oldVolume, year.copy(year = 2025).declarationSource("UNLINKED", null))
+        val example = year.copy(dataMode = "EXAMPLE")
+        assertEquals("$volume#page=1", example.declarationSource("LINKED", "$volume#page=81"))
+        assertEquals(volume, example.declarationSource("UNLINKED", null))
+        assertEquals(null, example.copy(year = 2027).declarationSource("LINKED", null))
+    }
+
     @Test fun sourceCaptionUsesOnlyThePdfPageSuppliedInTheDownloadLink() {
         val pdf = "https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=187346&fileNum=3"
         val entry = "https://www.assembly.go.kr/portal/cnts/cntsCont/dataA.do?cntsDivCd=NAMGZN&pdfClsCd=CPR&pdfId=379837"
@@ -47,13 +64,11 @@ class AssemblyDisplayTest {
     @Test fun declarationKeepsUnknownCurrentAndKnownPreviousWithoutInventingChanges() {
         val unknown = DeclaredHolding(null, "종목", "SELF", 320, null, null, "UNKNOWN")
         assertEquals("수량 미확인", unknown.amountLabel())
-        assertEquals("직전 320주", unknown.historyLabel())
         val family = unknown.copy(relationship = "SPOUSE", previousShares = null, shares = 80)
         assertEquals("80주", family.amountLabel())
-        assertEquals("비교 자료 없음", family.historyLabel())
         val compared = unknown.copy(previousShares = 1000, shares = 1240, deltaShares = 240, comparisonStatus = "INCREASE")
-        assertEquals("240주 증가", compared.amountLabel())
-        assertEquals("1,000주 → 1,240주", compared.historyLabel())
+        assertEquals("1,240주", compared.amountLabel())
+        assertEquals("0주", compared.copy(shares = 0).amountLabel())
     }
 
     @Test fun partyCountDistinguishesVerifiedZeroPartialCountsAndMissingRecords() {

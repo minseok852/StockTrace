@@ -32,10 +32,9 @@ import com.example.stocktrace.ui.design.*
 import java.io.Serializable
 
 private enum class HoldingView(val title: String) {
-    PARTY("정당별 보유 종목"), STOCK("종목별 보유 정당"), ROSTER("소속 의원"), MEMBER("재산 신고 비교")
+    PARTY("정당별 보유 종목"), STOCK("종목별 보유 정당"), ROSTER("소속 의원"), MEMBER("재산 신고")
 }
-private data class HoldingPage(val view: HoldingView, val id: String, val name: String,
-                              val reportStatus: String? = null) : Serializable
+private data class HoldingPage(val view: HoldingView, val id: String, val name: String) : Serializable
 
 @Composable
 internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
@@ -78,16 +77,20 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
             ?.items?.find { it.partyId == page?.id }
         val open: (HoldingPage) -> Unit = { target -> if (target != path.lastOrNull()) path = ArrayList(path + target) }
         val openMember: (AssemblyMember) -> Unit = { member ->
-            open(HoldingPage(HoldingView.MEMBER, member.memberId, member.name, member.reportStatus))
+            open(HoldingPage(HoldingView.MEMBER, member.memberId, member.name))
         }
-        val unlinked = page?.view == HoldingView.MEMBER &&
-            ((result as? AssemblyResult.Holdings)?.member?.reportStatus ?: page.reportStatus) != "LINKED"
         scrollPages.SaveableStateProvider(screenKey) {
+            if (page?.view == HoldingView.MEMBER && year != null) {
+                MemberDeclarationScreen(year, result as? AssemblyResult.Holdings,
+                    header = { AssemblyBackHeader(page.view.title, back) },
+                    loadState = { AssemblyLoadState(state, query, actions) })
+                return@SaveableStateProvider
+            }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = StockTraceLayout.pageInset,
                 end = StockTraceLayout.pageInset, top = trackingTopPadding(), bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(when {
                     page == null -> 8.dp
-                    page.view == HoldingView.ROSTER || unlinked -> 12.dp
+                    page.view == HoldingView.ROSTER -> 12.dp
                     else -> 16.dp
                 })) {
                 if (page == null) {
@@ -129,13 +132,7 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                         item { Note(if (byStock) "종목을 선택하면 소속 정당별 합계를 볼 수 있어요." else "공개 당시 소속 기준 · 의원 본인 명의 보유분") }
                     }
                 } else if (year != null) {
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = back) { Icon(painterResource(R.drawable.stock_back), "뒤로가기", Modifier.size(20.dp)) }
-                            Text(if (unlinked) "의원 보유 내역" else page.view.title,
-                                Modifier.semantics { heading() }, style = StockTraceType.stockName)
-                        }
-                    }
+                    item { AssemblyBackHeader(page.view.title, back) }
                     if (badge != null) item { ModeLabel(badge) }
                     if (page.view == HoldingView.ROSTER) {
                         item { Text(page.name, style = StockTraceType.listPrice) }
@@ -228,7 +225,6 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                         }
                         if (result.items.isNotEmpty()) item { Note("보유가 확인된 그룹만 표시해요.") }
                     }
-                    is AssemblyResult.Holdings -> if (year != null) memberDeclaration(year, result)
                     else -> Unit
                 }
                 item {
@@ -236,6 +232,14 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AssemblyBackHeader(title: String, back: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = back) { Icon(painterResource(R.drawable.stock_back), "뒤로가기", Modifier.size(20.dp)) }
+        Text(title, Modifier.semantics { heading() }, style = StockTraceType.stockName)
     }
 }
 

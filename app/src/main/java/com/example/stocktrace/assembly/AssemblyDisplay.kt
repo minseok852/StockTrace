@@ -25,14 +25,4 @@ internal fun AssemblyStock.quantityLabel(showChange: Boolean): String = listOfNo
     if (showChange) deltaShares?.let(::holdingChangeLabel) ?: "증감 미확인" else null
 ).joinToString(" · ")
 
-internal fun DeclaredHolding.amountLabel(): String = when {
-    shares == null -> "수량 미확인"
-    previousShares != null && deltaShares != null && comparisonStatus != "UNKNOWN" -> holdingChangeLabel(deltaShares)
-    else -> "${shares.grouped()}주"
-}
-
-internal fun DeclaredHolding.historyLabel(): String = when {
-    previousShares == null -> "비교 자료 없음"
-    shares == null -> "직전 ${previousShares.grouped()}주"
-    else -> "${previousShares.grouped()}주 → ${shares.grouped()}주"
-}
+internal fun DeclaredHolding.amountLabel(): String = shares?.let { "${it.grouped()}주" } ?: "수량 미확인"
