@@ -47,6 +47,7 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
     val period = page?.period ?: state.summary.data?.period
     val topPadding = trackingTopPadding()
     key(state.days, state.filter) {
+        val delayed = delayedFirstPage(state.list)
         RecoverablePage(state.list, listState, more, { retry(TrackingArea.LIST) },
             failureHeading = {
                 TrackingHeading()
@@ -77,6 +78,16 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
                         }
                     }
                 }
+                if (page == null && state.summary.data == null && state.summary.failure == null && state.list.failure == null) {
+                    item("first-load") {
+                        Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.fillMaxWidth().background(StockTraceColors.card, StockTraceShapes.card)
+                                .padding(horizontal = 16.dp, vertical = 4.dp)) { TrackingLoading(false, delayed) }
+                            repeat(2) { LoadingCard() }
+                        }
+                    }
+                    return@LazyColumn
+                }
                 item(key = "summary") {
                     HoldingSummary(state.summary, state.filter, selectFilter, openReports) { retry(TrackingArea.SUMMARY) }
                 }
@@ -99,7 +110,7 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
                         if (period != null) Caption(trackingPeriod(period.from, period.to), Modifier.align(Alignment.CenterVertically))
                     }
                 }
-                trackingRows(state.list, state.filter.isReport, loadPage, { retry(TrackingArea.LIST) }, open = open)
+                trackingRows(state.list, state.filter.isReport, loadPage, { retry(TrackingArea.LIST) }, delayed, open = open)
             }
         }
     }
@@ -142,6 +153,7 @@ internal fun AllReportsScreen(days: Int, summary: TrackingSummary, reports: Home
         }
         HorizontalDivider(color = StockTraceColors.divider)
         val scroll = rememberLazyListState()
+        val delayed = delayedFirstPage(reports)
         RecoverablePage(reports, scroll, more, retry, failureHeading = {
             Text("공시 보고서 ${summary.total.grouped()}건", style = StockTraceType.stateTitle)
             Caption(trackingPeriod(summary.period.from, summary.period.to))
@@ -155,7 +167,7 @@ internal fun AllReportsScreen(days: Int, summary: TrackingSummary, reports: Home
                         Caption("접수일  " + trackingPeriod(summary.period.from, summary.period.to))
                     }
                 }
-                trackingRows(reports, true, loadPage, retry, showHoldingChange = true) { receipt, _ -> open(receipt) }
+                trackingRows(reports, true, loadPage, retry, delayed, showHoldingChange = true) { receipt, _ -> open(receipt) }
             }
         }
     }
@@ -206,7 +218,7 @@ private fun RecoverablePage(section: HomeSection<TrackingPage>, scroll: LazyList
 }
 
 private fun LazyListScope.trackingRows(section: HomeSection<TrackingPage>, reports: Boolean,
-                                       more: () -> Unit, retry: () -> Unit, showHoldingChange: Boolean = false,
+                                       more: () -> Unit, retry: () -> Unit, delayed: Boolean, showHoldingChange: Boolean = false,
                                        open: (String, Int?) -> Unit) {
     val page = section.data
     if (page != null) {
@@ -221,7 +233,7 @@ private fun LazyListScope.trackingRows(section: HomeSection<TrackingPage>, repor
     }
     item(key = "list-status") {
         when {
-            section.loading || page == null && section.failure == null -> TrackingLoading(nextPage = page != null)
+            section.loading || page == null && section.failure == null -> TrackingLoading(page != null, delayed)
             section.failure != null -> {
                 val append = page != null && page.items.isNotEmpty()
                 TrackingError(section.failure, if (append) "더 보기 다시 시도" else "목록 다시 시도", retry)
@@ -233,15 +245,39 @@ private fun LazyListScope.trackingRows(section: HomeSection<TrackingPage>, repor
 }
 
 @Composable
-private fun TrackingLoading(nextPage: Boolean) {
-    var waiting by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(5_000); waiting = true }
+private fun LoadingCard() {
+    Column(Modifier.fillMaxWidth().border(1.dp, StockTraceColors.divider, StockTraceShapes.card).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val block = Modifier.height(12.dp).background(StockTraceColors.divider, StockTraceShapes.badge)
+        Spacer(Modifier.width(90.dp).then(block))
+        Spacer(Modifier.width(134.dp).then(block))
+        Spacer(Modifier.align(Alignment.End).width(110.dp).then(block))
+        HorizontalDivider(color = StockTraceColors.divider)
+        Spacer(Modifier.width(90.dp).then(block))
+    }
+}
+
+@Composable
+private fun delayedFirstPage(section: HomeSection<TrackingPage>): Boolean {
+    val pending = section.data == null && section.failure == null
+    var delayed by remember(pending) { mutableStateOf(false) }
+    LaunchedEffect(pending) {
+        if (pending) {
+            delay(5_000)
+            delayed = true
+        }
+    }
+    return delayed
+}
+
+@Composable
+private fun TrackingLoading(nextPage: Boolean, delayed: Boolean = false) {
     Row(Modifier.fillMaxWidth().heightIn(min = StockTraceLayout.touchTarget),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = StockTraceColors.selectedText)
         Caption(when {
             nextPage -> "다음 공시를 불러오는 중이에요."
-            waiting -> "공시를 불러오는 데 시간이 걸리고 있어요."
+            delayed -> "공시를 불러오는 데 시간이 걸리고 있어요."
             else -> "공시를 불러오고 있어요."
         })
     }
