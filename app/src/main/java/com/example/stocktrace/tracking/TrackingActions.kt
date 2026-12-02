@@ -35,7 +35,7 @@ internal data class TrackingDisclosure(val receiptNo: String, val filedOn: Strin
     val sourceUrl: String?)
 internal data class TrackingState(val days: Int = 30, val filter: TrackingFilter = TrackingFilter.ALL,
     val requestedPeriod: TrackingPeriod? = null, val summary: HomeSection<TrackingSummary> = HomeSection(),
-    val list: HomeSection<TrackingPage> = HomeSection())
+    val list: HomeSection<TrackingPage> = HomeSection(), val allReports: HomeSection<TrackingPage>? = null)
 
 /** Called on the UI thread. The owning scope controls the lifetime of the requests. */
 internal interface TrackingActions {
@@ -45,5 +45,9 @@ internal interface TrackingActions {
     fun selectFilter(filter: TrackingFilter)
     fun loadMore()
     fun retry(area: TrackingArea)
+    fun openAllReports()
+    fun loadMoreReports()
+    fun retryReports()
+    fun closeAllReports()
     suspend fun disclosure(receiptNo: String): TrackingDisclosure
 }

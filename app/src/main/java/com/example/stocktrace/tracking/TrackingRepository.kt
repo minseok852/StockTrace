@@ -22,26 +22,33 @@ internal class TrackingRepository(private val api: AccountStocks) {
     }
 
     suspend fun page(days: Int, filter: TrackingFilter, anchor: TrackingPeriod?, cursor: String?): TrackingPage {
-        val reports = filter == TrackingFilter.INCREASE || filter == TrackingFilter.DECREASE
-        val resource = if (reports) "/disclosures?days=$days&direction=$filter"
-            else "/insider-trades?days=$days&tradeType=$filter"
+        if (filter == TrackingFilter.INCREASE || filter == TrackingFilter.DECREASE) {
+            return reportPage(days, filter.name, anchor, cursor)
+        }
+        return readPage("/insider-trades?days=$days&tradeType=$filter", anchor, cursor) { row ->
+            val type = row.required("tradeType")
+            require(type in setOf("BUY","SELL","OTHER") && (filter == TrackingFilter.ALL || type == filter.name))
+            TrackingItem.Trade(row.required("receiptNo"), requireNotNull(row.int("rowNo")), row.required("filedOn"),
+                row.text("stockCode"), row.required("companyName"), row.text("reporterName"), row.text("position"),
+                type, row.required("reason"), row.text("changedOn"), row.long("deltaShares"), row.number("unitPriceKrw"),
+                row.number("amountKrw"))
+        }
+    }
+
+    suspend fun allReports(days: Int, anchor: TrackingPeriod, cursor: String?) = reportPage(days, "ALL", anchor, cursor)
+
+    private suspend fun reportPage(days: Int, direction: String, anchor: TrackingPeriod?, cursor: String?) =
+        readPage("/disclosures?days=$days&direction=$direction", anchor, cursor) { row ->
+            val report = issuerDisclosure(row)
+            require(direction == "ALL" || report.report.direction == direction)
+            TrackingItem.Report(report)
+        }
+
+    private suspend fun readPage(resource: String, anchor: TrackingPeriod?, cursor: String?,
+                                 parse: (JsonObject) -> TrackingItem): TrackingPage {
         val body = api.request(resource + "&limit=20&" + window(anchor) +
             (cursor?.let { "&cursor=" + URLEncoder.encode(it,"UTF-8") } ?: ""))
-        val items = body.rows().map { row ->
-            if (reports) {
-                val report = issuerDisclosure(row)
-                require(report.report.direction == filter.name)
-                TrackingItem.Report(report)
-            } else {
-                val type = row.required("tradeType")
-                require(type in setOf("BUY","SELL","OTHER") && (filter == TrackingFilter.ALL || type == filter.name))
-                TrackingItem.Trade(row.required("receiptNo"), requireNotNull(row.int("rowNo")), row.required("filedOn"),
-                    row.text("stockCode"), row.required("companyName"), row.text("reporterName"), row.text("position"),
-                    type, row.required("reason"), row.text("changedOn"), row.long("deltaShares"), row.number("unitPriceKrw"),
-                    row.number("amountKrw"))
-            }
-        }
-        return TrackingPage(period(body, anchor), items, body.text("nextCursor"))
+        return TrackingPage(period(body, anchor), body.rows().map(parse), body.text("nextCursor"))
     }
 
     suspend fun disclosure(receiptNo: String): TrackingDisclosure {

@@ -171,6 +171,61 @@ class TrackingDataTest {
         }
     }
 
+    @Test fun allReportsUsesEveryDirectionAndKeepsTheParentTradePageAndCursor() {
+        val ids = (1..4).map { "2026112700201$it" }
+        val directions = listOf("INCREASE", "DECREASE", "UNCHANGED", "UNKNOWN")
+        val deltas = listOf("3", "-3", "0", "null")
+        val reports = ids.mapIndexed { i, id ->
+            report.replace(receipt, id).replace("INCREASE",directions[i])
+                .replace("\"holdingDeltaShares\":3", "\"holdingDeltaShares\":" + deltas[i])
+        }
+        val attempts = AtomicInteger()
+        val all = "/disclosures?days=30&direction=ALL&limit=20&to=2026-11-29"
+        serve({ path ->
+            when {
+                "limit=1&" in path -> 200 to page(reports = true).replace(counts,
+                    """{"total":4,"increase":1,"decrease":1,"unchanged":1,"unknown":1}""")
+                path == all -> 200 to page(reports.take(2).joinToString(","), "report+/", true)
+                path == "$all&cursor=report%2B%2F" -> if (attempts.getAndIncrement() == 0) 503 to "{}"
+                    else 200 to page(reports.drop(2).joinToString(","), reports = true)
+                path.startsWith("/insider-trades?") -> {
+                    val rowNo = when {
+                        "cursor=t1" in path -> 2
+                        "cursor=t2" in path -> 3
+                        else -> 1
+                    }
+                    200 to page(trade.replace("\"rowNo\":1", "\"rowNo\":$rowNo"), if (rowNo < 3) "t$rowNo" else null)
+                }
+                else -> 400 to "{}"
+            }
+        }) { actions, paths ->
+            actions.start()
+            actions.state.first { it.list.data != null }
+            actions.loadMore()
+            val parent = actions.state.first { it.list.data?.items?.size == 2 }
+            actions.openAllReports()
+            actions.openAllReports()
+            actions.state.first { it.allReports?.data?.nextCursor == "report+/" }
+            actions.loadMoreReports()
+            actions.loadMoreReports()
+            val failed = actions.state.first { it.allReports?.failure?.httpStatus == 503 }
+            assertEquals(2, failed.allReports!!.data!!.items.size)
+            actions.retryReports()
+            val full = actions.state.first { it.allReports?.data?.items?.size == 4 }
+            val result = full.allReports!!.data!!.items.map { (it as TrackingItem.Report).disclosure.report }
+            assertEquals(full.summary.data!!.total, result.size)
+            assertEquals(ids, result.map { it.receiptNo })
+            assertEquals(directions, result.map { it.direction })
+            assertEquals(full.summary.data.period, full.allReports.data!!.period)
+            assertEquals(1,paths.count { it == all })
+            actions.closeAllReports()
+            assertEquals(parent, actions.state.value)
+            actions.loadMore()
+            actions.state.first { it.list.data?.items?.size == 3 }
+            assertTrue(paths.last().endsWith("cursor=t2"))
+        }
+    }
+
     @Test fun summaryRecoveryCannotDisplayAListFromADifferentCompletePeriod() {
         val pending = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)

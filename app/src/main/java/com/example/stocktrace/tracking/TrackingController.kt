@@ -31,6 +31,9 @@ private class TrackingController(private val api: TrackingRepository, private va
     private var anchor: TrackingPeriod? = null
     private var pageAnchor: TrackingPeriod? = null
     private var failedCursor: String? = null
+    private var reportsJob: Job? = null
+    private var reportsAnchor: TrackingPeriod? = null
+    private var reportsFailedCursor: String? = null
 
     override fun start() {
         if (current.requestedPeriod == null) begin(current.days)
@@ -44,6 +47,7 @@ private class TrackingController(private val api: TrackingRepository, private va
     private fun begin(days: Int) {
         summaryJob?.cancel()
         listJob?.cancel()
+        closeAllReports()
         listJob = null
         anchor = null
         pageAnchor = null
@@ -116,26 +120,71 @@ private class TrackingController(private val api: TrackingRepository, private va
         val days = current.days
         val filter = current.filter
         val requested = pageAnchor
-        val previous = current.list.data
-        current = current.copy(list = current.list.copy(loading = true, failure = null))
-        listJob = scope.launch {
+        listJob = loadPage(current.list, cursor, { api.page(days, filter, requested, cursor) }) { section, failed ->
+            if (!section.loading && section.failure == null) {
+                val period = requireNotNull(section.data).period
+                require(anchor == null || anchor == period)
+                anchor = period
+            }
+            failedCursor = failed
+            current = current.copy(list = section)
+        }
+    }
+
+    override fun openAllReports() {
+        if (current.allReports != null) return
+        reportsAnchor = current.summary.data?.period ?: return
+        current = current.copy(allReports = HomeSection())
+        fetchReports(null)
+    }
+
+    override fun closeAllReports() {
+        reportsJob?.cancel()
+        reportsJob = null
+        reportsAnchor = null
+        reportsFailedCursor = null
+        current = current.copy(allReports = null)
+    }
+
+    override fun loadMoreReports() {
+        val section = current.allReports ?: return
+        if (section.failure == null) section.data?.nextCursor?.let(::fetchReports)
+    }
+
+    override fun retryReports() {
+        val failure = current.allReports?.failure ?: return
+        fetchReports(if (failure.httpStatus == 410) null else reportsFailedCursor)
+    }
+
+    private fun fetchReports(cursor: String?) {
+        val section = current.allReports ?: return
+        if (section.loading) return
+        val period = requireNotNull(reportsAnchor)
+        val days = current.days
+        reportsJob = loadPage(section, cursor, { api.allReports(days, period, cursor) }) { result, failed ->
+            reportsFailedCursor = failed
+            current = current.copy(allReports = result)
+        }
+    }
+
+    private fun loadPage(section: HomeSection<TrackingPage>, cursor: String?, request: suspend () -> TrackingPage,
+                         publish: (HomeSection<TrackingPage>, String?) -> Unit): Job {
+        val previous = section.data
+        publish(section.copy(loading = true, failure = null), null)
+        return scope.launch {
             try {
-                val next = api.page(days, filter, requested, cursor)
+                val next = request()
                 ensureActive()
-                require(anchor == null || anchor == next.period)
-                anchor = next.period
                 val page = if (cursor != null) {
                     require(previous != null && next.period == previous.period && next.nextCursor != cursor)
                     next.copy(items = previous.items + next.items)
                 } else next
-                failedCursor = null
-                current = current.copy(list = HomeSection(data = page))
+                publish(HomeSection(data = page), null)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
                 ensureActive()
-                failedCursor = cursor
-                current = current.copy(list = current.list.copy(loading = false, failure = e.failure()))
+                publish(section.copy(loading = false, failure = e.failure()), cursor)
             }
         }
     }
