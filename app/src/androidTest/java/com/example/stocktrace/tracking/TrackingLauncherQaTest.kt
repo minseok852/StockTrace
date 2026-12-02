@@ -302,6 +302,56 @@ class TrackingLauncherQaTest {
         }
     }
 
+    @Test fun changingPeriodsKeepsEachSelectedFilterAcrossAllSixRoutes() {
+        assumeTrue(mode == "period-routes")
+        fixture("figma")
+        launch {
+            selectDays(7)
+            for (label in options.values) {
+                choose(label)
+                for (days in listOf(30, 90, 7, 90, 30, 7)) {
+                    selectDays(days)
+                    waitFor(hasText("마지막 완결 ${days}일 · 2026.07.31 기준"))
+                    at(option(label)).assertIsSelected()
+                    val title = if (label == "보유량 증가" || label == "보유량 감소") "$label 공시" else "거래 내역"
+                    at(hasText(title)).assertIsDisplayed()
+                }
+            }
+        }
+    }
+
+    @Test fun selectedTrackingTabLeavesInitialAndAppendErrorsAtTheFirstPage() {
+        assumeTrue(mode == "reset-errors")
+        val tab = hasText("주식 추적") and isSelectable()
+        val first = hasTestTag("tracking-card-20260731002365/1")
+        val more = hasText("더 보기") and hasClickAction()
+        fun resetFromError(stage: String) {
+            visible("다시 불러오기")
+            capture("$stage-error")
+            fixture("pages")
+            ui.onNode(tab).performClick()
+            visible("전체 공시 27건 보기")
+            ui.onNode(option("30일")).assertIsSelected()
+            ui.onNode(option("전체")).assertIsSelected()
+            ui.waitUntil(15000) { ui.onAllNodes(first).fetchSemanticsNodes().any { it.boundsInRoot.height > 0 } }
+            ui.onNode(first).assertIsDisplayed()
+            val history = fetch(base.removeSuffix("/api/v1") + "/_qa").getJSONArray("requests")
+            val requests = (0 until history.length()).map { history.getJSONObject(it) }
+            val recovery = requests.drop(requests.indexOfLast { it.getInt("http") == 503 } + 1)
+            assertTrue(recovery.any { it.getString("path").contains("tradeType=ALL") })
+            assertTrue(recovery.all { it.getInt("http") == 200 && it.getString("path").contains("days=30") && !it.getString("path").contains("cursor=") })
+            capture("$stage-restored")
+        }
+        fixture("unavailable")
+        launch {
+            resetFromError("initial")
+            waitFor(more)
+            fixture("append-error")
+            at(more).performClick()
+            resetFromError("append")
+        }
+    }
+
     @Test fun emptyMissingFailureAndRetry() {
         assumeTrue(mode=="states")
         fixture("zero")

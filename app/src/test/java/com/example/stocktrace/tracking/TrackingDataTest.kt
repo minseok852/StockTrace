@@ -93,6 +93,67 @@ class TrackingDataTest {
         assertEquals("INELIGIBLE_REASON",detail.transactions.single().comparisonStatus)
     }
 
+    @Test fun reselectingTheTrackingTabOpensThirtyDayAllTradesWithoutIntermediateRequests() = serve({ url ->
+        val body = when {
+            url.startsWith("/disclosures?") -> page(reports = true)
+            url.contains("tradeType=SELL") -> page()
+            else -> page(trade)
+        }
+        200 to if (url.contains("days=90")) body.replace("2026-10-31", "2026-09-01") else body
+    }) { actions, paths ->
+        actions.start()
+        actions.state.first { it.list.data != null }
+        actions.selectFilter(TrackingFilter.DECREASE)
+        actions.state.first { it.list.data != null }
+        actions.selectDays(90)
+        actions.state.first { it.list.data != null }
+        val beforeReset = paths.size
+
+        actions.resetToDefault()
+        assertEquals(30, actions.state.value.days)
+        assertEquals(TrackingFilter.ALL, actions.state.value.filter)
+        val result = actions.state.first { it.list.data != null }
+        assertTrue(result.list.data!!.items.single() is TrackingItem.Trade)
+        assertEquals(listOf(
+            "/disclosures?days=30&direction=ALL&limit=1&period=LATEST_COMPLETE",
+            "/insider-trades?days=30&tradeType=ALL&limit=20&to=2026-11-29"
+        ), paths.drop(beforeReset))
+
+        actions.selectFilter(TrackingFilter.SELL)
+        actions.state.first { it.list.data != null }
+        val beforeSamePeriod = paths.size
+        actions.resetToDefault()
+        actions.state.first { it.list.data != null }
+        actions.resetToDefault()
+        assertEquals(listOf("/insider-trades?days=30&tradeType=ALL&limit=20&to=2026-11-29"),
+            paths.drop(beforeSamePeriod))
+    }
+
+    @Test fun reselectAfterDefaultPageFailureReturnsToTheFirstPageInsteadOfRetryingTheCursor() {
+        val available = java.util.concurrent.atomic.AtomicBoolean(false)
+        serve({ url ->
+            when {
+                !available.get() || "cursor=" in url -> 503 to "{}"
+                url.startsWith("/disclosures?") -> 200 to page(reports = true)
+                else -> 200 to page(trade, "next")
+            }
+        }) { actions, paths ->
+            actions.start()
+            actions.state.first { it.initialLookupFailed }
+            available.set(true)
+            actions.resetToDefault()
+            assertFalse(actions.state.value.initialLookupFailed)
+            actions.state.first { it.list.data != null }
+            actions.loadMore()
+            actions.state.first { it.list.failure != null }
+            val count = paths.size
+            actions.resetToDefault()
+            actions.state.first { it.list.data != null && !it.list.loading && it.list.failure == null }
+            assertEquals(listOf("/insider-trades?days=30&tradeType=ALL&limit=20&to=2026-11-29"),
+                paths.drop(count))
+        }
+    }
+
     @Test fun oneRetryAfterBothInitialFailuresResolvesThePeriodBeforeFetchingRows() {
         val attempts = AtomicInteger()
         serve({ path ->

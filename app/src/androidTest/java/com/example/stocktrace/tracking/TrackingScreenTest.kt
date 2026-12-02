@@ -64,7 +64,7 @@ class TrackingScreenTest {
         ui.onNodeWithTag("tracking-card-receipt/1").assertIsDisplayed()
     }
 
-    @Test fun firstViewportShowsBothTradeQuantitiesWithFullSizeControls() {
+    @Test fun firstTradeCardFollowsTheRevisedCompletePeriodLayoutWithFullSizeControls() {
         val first = TrackingItem.Trade("report1", 1, period.to, "005930", "삼성전자", "보고자", "상무",
             "BUY", "장내매수", null, 3045L, null, null)
         val second = first.copy(receiptNo = "report2", tradeType = "SELL", reason = "장내매도", deltaShares = -1250L)
@@ -81,13 +81,13 @@ class TrackingScreenTest {
         }
         val brand = ui.onNodeWithText("StockTrace").getUnclippedBoundsInRoot()
         val card = ui.onNodeWithTag("tracking-card-report1/1").getUnclippedBoundsInRoot()
-        val quantity = ui.onNodeWithText("1,250주", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        // The prototype places the first card 499dp below its brand and shows 807dp of content below it.
-        assertTrue("첫 카드 위치: ${card.top - brand.top}", card.top - brand.top <= 507.dp)
-        assertTrue("두 번째 거래 수량: ${quantity.bottom - brand.top}", quantity.bottom - brand.top <= 807.dp)
+        // Revised frame 282:1086 has brand y52 and the first card at y576.
+        val offset = card.top - brand.top
+        assertTrue("첫 카드 위치: $offset", offset in 521.dp..527.dp)
         listOf("7일", "보유량 증가", "보유량 감소", "전체 공시 2건 보기", "전체").forEach {
             ui.onNodeWithText(it).assertHeightIsAtLeast(48.dp)
         }
+        ui.onNodeWithText("1,250주", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun detailShowsTheRequestedOriginalRowAndCanOpenItsKnownCorrection() {

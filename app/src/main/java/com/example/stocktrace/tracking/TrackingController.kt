@@ -28,7 +28,7 @@ private class TrackingController(private val api: TrackingRepository, private va
     private var listJob: Job? = null
     private var anchor: TrackingPeriod? = null
     private var pageAnchor: TrackingPeriod? = null
-    private var failedCursor: String? = null
+    private var listCursor: String? = null
     private var reportsJob: Job? = null
     private var reportsAnchor: TrackingPeriod? = null
     private var reportsFailedCursor: String? = null
@@ -42,24 +42,36 @@ private class TrackingController(private val api: TrackingRepository, private va
         if (days != current.days || current.requestedPeriod == null) begin(days)
     }
 
-    private fun begin(days: Int) {
+    override fun resetToDefault() {
+        val defaults = TrackingState()
+        if (current.days != defaults.days || current.summary.failure != null) {
+            begin(defaults.days, defaults.filter)
+        } else if (current.filter != defaults.filter || listCursor != null || current.list.failure != null) {
+            showFirstPage(defaults.filter)
+        }
+    }
+
+    private fun begin(days: Int, filter: TrackingFilter = current.filter) {
         summaryJob?.cancel()
         listJob?.cancel()
         closeAllReports()
         listJob = null
         anchor = null
         pageAnchor = null
-        failedCursor = null
-        current = TrackingState(days, current.filter, requestedWindow(days))
+        listCursor = null
+        current = TrackingState(days, filter, requestedWindow(days), listRevision = current.listRevision + 1)
         summary()
     }
 
     override fun selectFilter(filter: TrackingFilter) {
-        if (filter == current.filter) return
+        if (filter != current.filter) showFirstPage(filter)
+    }
+
+    private fun showFirstPage(filter: TrackingFilter) {
         listJob?.cancel()
         listJob = null
-        failedCursor = null
-        current = current.copy(filter = filter, list = HomeSection())
+        listCursor = null
+        current = current.copy(filter = filter, list = HomeSection(), listRevision = current.listRevision + 1)
         if (anchor != null || current.summary.failure != null) firstPage()
     }
 
@@ -98,7 +110,7 @@ private class TrackingController(private val api: TrackingRepository, private va
             TrackingArea.SUMMARY -> if (current.summary.failure != null) summary()
             TrackingArea.LIST -> {
                 val error = current.list.failure ?: return
-                val cursor = failedCursor
+                val cursor = listCursor
                 if (error.httpStatus == 410 || cursor == null) firstPage() else fetchPage(cursor)
             }
         }
@@ -116,16 +128,16 @@ private class TrackingController(private val api: TrackingRepository, private va
 
     private fun fetchPage(cursor: String?) {
         if (current.list.loading) return
+        listCursor = cursor
         val days = current.days
         val filter = current.filter
         val requested = pageAnchor
-        listJob = loadPage(current.list, cursor, { api.page(days, filter, requested, cursor) }) { section, failed ->
+        listJob = loadPage(current.list, cursor, { api.page(days, filter, requested, cursor) }) { section, _ ->
             if (!section.loading && section.failure == null) {
                 val period = requireNotNull(section.data).period
                 require(anchor == null || anchor == period)
                 anchor = period
             }
-            failedCursor = failed
             current = current.copy(list = section)
         }
     }
