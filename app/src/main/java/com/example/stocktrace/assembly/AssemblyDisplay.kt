@@ -11,7 +11,11 @@ internal val AssemblyYear.partyMembersLabel: String
 internal fun AssemblyYear.rosterCaption(): String = "${year}년 공개 기준 · " +
     if (dataMode == "EXAMPLE") "가상 의원 명단" else partyMembersLabel
 
-internal fun AssemblyMember.reportLinkLabel(): String = if (reportStatus == "LINKED") "신고 보기" else "신고 미연결"
+internal fun AssemblyMember.reportLinkLabel(mode: String?): String = when {
+    reportStatus == "LINKED" -> "신고 보기"
+    mode == "OFFICIAL" -> "신고 확인"
+    else -> "신고 미연결"
+}
 
 internal fun AssemblyParty.stockCountLabel(): String = when {
     stockCount == null || coverage == "UNAVAILABLE" -> "보유 자료 미확인"
@@ -26,3 +30,11 @@ internal fun AssemblyStock.quantityLabel(showChange: Boolean): String = listOfNo
 ).joinToString(" · ")
 
 internal fun DeclaredHolding.amountLabel(): String = shares?.let { "${it.grouped()}주" } ?: "수량 미확인"
+
+internal fun DeclaredHolding.comparisonNote(mode: String): String? {
+    val previous = previousShares ?: return null
+    if (mode != "OFFICIAL" && shares != null) return null
+    val prior = "직전 ${previous.grouped()}주"
+    return if (shares != null && deltaShares != null && comparisonStatus != "UNKNOWN")
+        "$prior · ${holdingChangeLabel(deltaShares)}" else prior
+}

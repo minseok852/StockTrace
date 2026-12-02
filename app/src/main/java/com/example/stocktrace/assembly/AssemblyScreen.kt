@@ -202,14 +202,14 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                             val members = state.sections[previewRoster]?.data as? AssemblyResult.Members
                             items(members?.items.orEmpty().filter { it.reportStatus == "LINKED" }.take(2),
                                 key = { "direct-" + it.memberId }) { member ->
-                                AssemblyRow(member.name, member.reportLinkLabel(), "assembly-direct-${member.memberId}") { openMember(member) }
+                                AssemblyRow(member.name, member.reportLinkLabel(year?.dataMode), "assembly-direct-${member.memberId}") { openMember(member) }
                             }
                         }
                     }
                     is AssemblyResult.Members -> {
                         if (result.total == 0) item { Note("이 연도에 이 정당 소속으로 확인된 의원이 없어요.") }
                         items(result.items, key = { "member-" + it.memberId }) { member ->
-                            AssemblyRow(member.name, member.reportLinkLabel(), "assembly-member-${member.memberId}") { openMember(member) }
+                            AssemblyRow(member.name, member.reportLinkLabel(year?.dataMode), "assembly-member-${member.memberId}") { openMember(member) }
                         }
                     }
                     is AssemblyResult.StockParties -> {

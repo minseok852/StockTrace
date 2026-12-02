@@ -15,6 +15,25 @@ import org.junit.Test
 class MemberDeclarationTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    @Test fun personalPdfWithoutStructuredRowsShowsItsPageAndUnavailableQuantity() {
+        val year = AssemblyYear(2026, "2025-12-31", "OFFICIAL")
+        val member = AssemblyMember("m", "의원", "p", "정당", "UNLINKED")
+        val personal = "https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=187346&fileNum=3#page=17"
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                StockTraceTheme {
+                    MemberDeclarationScreen(year, AssemblyResult.Holdings(member, null, null, emptyList(), personal),
+                        header = {}, loadState = {})
+                }
+            }
+        }
+        ui.onNodeWithTag("assembly-source-page").assertTextEquals("2026년 국회공보 · 개인 신고 시작 17쪽")
+        ui.onNodeWithText("신고 수량 자료 미제공").assertIsDisplayed()
+        ui.onNodeWithText("연결된 재산 신고가 없어요").assertDoesNotExist()
+        ui.onNodeWithText("본인 명의로 기재된 보유 종목이 없어요.").assertDoesNotExist()
+        ui.onNodeWithTag("assembly-source-open").assert(hasText("국회공보 원문 보기")).assertHasClickAction()
+    }
+
     @Test fun onlyConfirmedPriorRowsMoveToThePreviousSectionAndKeepTheirOwner() {
         val current = DeclaredHolding("current", "현재", "SELF", 320, null, null, "UNKNOWN", ReportPresence.CURRENT)
         val rows = listOf(current, current.copy(stockCode = "legacy", reportPresence = ReportPresence.UNKNOWN),

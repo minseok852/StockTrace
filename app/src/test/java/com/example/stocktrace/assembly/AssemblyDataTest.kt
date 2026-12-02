@@ -77,6 +77,32 @@ class AssemblyDataTest {
                 a.load(query)
                 val holdings = a.finished(query).data as AssemblyResult.Holdings
                 assertEquals(id, if (id in setOf("official", "whole")) url else null, holdings.sourceUrl)
+                assertEquals(id, if (id == "official") url else null, holdings.declarationSourceUrl)
+            }
+        }
+    }
+
+    @Test fun personalGazetteIsIndependentOfStructuredHoldingsAndValidatedAgainstItsYear() {
+        val official = current.replace("EXAMPLE", "OFFICIAL")
+        val pages = mapOf("valid" to "$gazette#page=8", "wrong-year" to gazette.replace("187346", "168626") + "#page=8",
+            "whole" to gazette, "foreign" to "https://example.org/report#page=8")
+        serve({ path ->
+            if (path == "/assembly/years") 200 to """{"items":[{$official}]}"""
+            else {
+                val id = path.substringAfter("/members/").substringBefore('/')
+                200 to """{$official,"memberId":"$id","name":"의원","reportStatus":"UNLINKED","sourceUrl":null,
+                    "declarationSourceUrl":"${pages.getValue(id)}","items":[]}"""
+            }
+        }) { actions, _ ->
+            actions.start()
+            actions.state.first { it.year != null }
+            for (id in pages.keys) {
+                val query = AssemblyQuery.Holdings(id)
+                actions.load(query)
+                val holdings = actions.finished(query).data as AssemblyResult.Holdings
+                assertEquals("UNLINKED", holdings.member.reportStatus)
+                assertTrue(holdings.items.isEmpty())
+                assertEquals(if (id == "valid") "$gazette#page=8" else null, holdings.declarationSourceUrl)
             }
         }
     }

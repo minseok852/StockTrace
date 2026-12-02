@@ -34,7 +34,7 @@ internal sealed interface AssemblyResult {
         val shares: Long?, val coverage: String, val items: List<PartyHolding>) : AssemblyResult
     data class Members(val items: List<AssemblyMember>, val total: Int, override val nextCursor: String?) : AssemblyResult
     data class Holdings(val member: AssemblyMember, val previousYear: Int?, val sourceUrl: String?,
-                        val items: List<DeclaredHolding>) : AssemblyResult
+                        val items: List<DeclaredHolding>, val declarationSourceUrl: String? = null) : AssemblyResult
 }
 
 internal data class AssemblyState(val years: HomeSection<List<AssemblyYear>> = HomeSection(),
