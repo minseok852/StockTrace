@@ -211,7 +211,10 @@ class StockDetailLauncherQaTest {
                 }
                 if (code == "005930") {
                     scroll("본인 보유 의원 2명")
-                    expect("예시 데이터")
+                    val edition = json("/assembly/years").getJSONArray("items").getJSONObject(0)
+                    assertEquals("EXAMPLE", edition.getString("dataMode"))
+                    expect("기준일 " + edition.getString("referenceDate"))
+                    ui.onAllNodesWithText("예시 데이터",substring=true).assertCountEquals(0)
                     expect("일부 자료 미확인")
                     shot("live-partial")
                     scroll("의원 목록 보기")

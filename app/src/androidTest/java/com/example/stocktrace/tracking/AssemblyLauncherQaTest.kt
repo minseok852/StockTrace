@@ -86,6 +86,11 @@ class AssemblyLauncherQaTest {
     private fun stock(code: String) = hasTestTag("assembly-stock-$code")
     private fun grouped(value: Long) = NumberFormat.getIntegerInstance(Locale.KOREA).format(value)
 
+    private fun assertExampleBadgesAbsent() {
+        ui.onNodeWithText("예시 데이터", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("공식 자료", substring = true).assertDoesNotExist()
+    }
+
     @Test fun memberSourceFollowsTheChosenEditionAndMember() {
         assumeTrue(mode in setOf("synthetic-source", "example-source", "missing-source"))
         val args = InstrumentationRegistry.getArguments()
@@ -103,6 +108,11 @@ class AssemblyLauncherQaTest {
         place(option("${year}년")).performClick()
         val period = data.getString("referenceDate").replace('-', '.')
         place(hasText(period, substring=true))
+        if (mode == "example-source") {
+            assertExampleBadgesAbsent()
+        } else {
+            place(hasText("공식 자료"))
+        }
         val code = "005930"
         if (official) {
             val detail = get("$base/assembly/stocks/$code/parties?year=$year")
@@ -157,7 +167,13 @@ class AssemblyLauncherQaTest {
             place(hasText("$name 의원",substring=true))
             capture("$year-$id-return")
         } else {
-            place(hasText(if(mode=="example-source") "예시 데이터" else "원문 주소 미제공"))
+            if (mode=="example-source") {
+                place(hasText("보유 주식 변화"))
+                assertExampleBadgesAbsent()
+            } else {
+                place(hasText("원문 주소 미제공"))
+                place(hasText("공식 자료"))
+            }
             ui.onNode(source).assertDoesNotExist()
             capture("$year-$id")
         }
@@ -249,7 +265,8 @@ class AssemblyLauncherQaTest {
         ui.onNode(retry).performClick()
         place(stock("005930")).assert(hasText("1,240주", substring = true))
         place(hasText("일부 보유 자료만 확인됐어요"))
-        place(hasText("예시 데이터"))
+        place(hasText("2025.12.31", substring = true))
+        assertExampleBadgesAbsent()
         val history = get(base.removeSuffix("/api/v1") + "/_qa").getJSONArray("requests")
         val attempts = (0 until history.length()).map(history::getJSONObject)
             .filter { it.getString("path").contains("/assembly/stocks?") }.takeLast(3)
@@ -278,7 +295,7 @@ class AssemblyLauncherQaTest {
         card.performClick()
         place(hasText("더불어민주당"))
         place(hasText("2025.12.31", substring = true))
-        place(hasText("예시 데이터"))
+        assertExampleBadgesAbsent()
         if (input == "party-partial") {
             place(stock("005930")).assert(hasText("1,240주", substring = true))
             place(hasText("일부 보유 자료만 확인됐어요"))
@@ -306,8 +323,8 @@ class AssemblyLauncherQaTest {
             place(option("정당별")).performClick()
             val parties = get("$base/assembly/parties?year=$year")
             assertEquals("EXAMPLE",parties.getString("dataMode"))
-            place(hasText("예시 데이터"))
             place(hasText(parties.getString("referenceDate").replace('-','.'),substring=true))
+            assertExampleBadgesAbsent()
             top()
             capture("$year-parties")
             val rows=parties.getJSONArray("items")
@@ -322,7 +339,8 @@ class AssemblyLauncherQaTest {
                 if (mode == "narrow") assertTrue(before.left.value >= 0 && before.right.value <= 320)
                 card.performClick()
                 place(hasText("정당별 보유 종목"))
-                place(hasText("예시 데이터"))
+                place(hasText(parties.getString("referenceDate").replace('-','.'),substring=true))
+                assertExampleBadgesAbsent()
                 val holdings=get("$base/assembly/stocks?year=$year&partyId=$id").getJSONArray("items")
                 for (n in 0 until holdings.length()) {
                     val row=holdings.getJSONObject(n)
@@ -350,7 +368,8 @@ class AssemblyLauncherQaTest {
                 val before=card.getUnclippedBoundsInRoot()
                 card.performClick()
                 place(hasText("종목별 보유 정당"))
-                place(hasText("예시 데이터"))
+                place(hasText(parties.getString("referenceDate").replace('-','.'),substring=true))
+                assertExampleBadgesAbsent()
                 val groups=get("$base/assembly/stocks/$code/parties?year=$year").getJSONArray("items")
                 for (n in 0 until groups.length()) {
                     val g=groups.getJSONObject(n)

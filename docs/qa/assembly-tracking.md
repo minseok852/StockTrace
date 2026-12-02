@@ -57,11 +57,40 @@
 
 재시도 버튼은 최초 Pixel 캡처에서 약 129dp로 시안의 112dp보다 넓었다. 수정 후 427dp로 정규화한 검은 배경은 시안 x=44~156, y=406~454와 기기 x=44~157, y=407~454였다(끝 좌표 제외). 기기의 실제 터치 높이는 48dp 이상이었다. 실패한 같은 GET의 503→503→200 응답과 복원 결과는 `assembly-failure.log`, 픽셀 경계는 `retry-button-bounds.json`에 남겼다.
 
-## 재현
+## 의원 시연 APK 설치
 
-최종 앱 소스는 `4b8cffaa9ec63bfcacd67a0452dfc269fbd0c79f`이며 데이터 계약 `da56a6a`를 포함한다. 일반 시연 APK는 `build/assembly-tracking-qa/stocktrace-assembly-demo.apk`다. **주식 추적 → 국회의원 → 2026년 정당별 → 더불어민주당 → 소속 의원 → 가예시**에서 본인·배우자 구분과 LG전자 직전 320주를 볼 수 있다. 원본 캡처, 공개 HTTP 응답, 계측 로그는 같은 폴더에 있다. 기준 `0bff4af`에서는 의원 부분 안내, 확인된 0건 본문, 장애 재시도 경로 세 시험이 실패했고 `red-approved.log`에 기록했다.
+시연 파일은 `home-qa/build/assembly-tracking-qa/stocktrace-assembly-demo.apk`다. 앱 소스 `703563d7358e26d4a565b38d309e2526e81433f5`, APK SHA-256 `6e862305859277fb509a688b54a9d7acba3a679144a35fca207d90e58e17fbfc`. 아래 명령은 이 시연 PC의 PowerShell에서 실행한다.
 
-최종 빌드에서 JVM 60/60, 공시 화면 계측 6/6과 정상 앱을 여는 계측 시나리오 12/12가 통과했다. 시나리오는 기본 폭 의원 6개, 좁은 폭 의원 3개, 공시 회귀 3개다. 공시 추가 요청 실패 후 같은 행 복귀와 전체 공시 410 만료 후 첫 페이지 교체가 포함된다. 원본 출력을 `approved-final-default.log`, `approved-final-narrow.log`, `approved-final-regression.log`, `approved-final-ui.log`에 보관했다.
+```powershell
+$qaRoot = "$env:USERPROFILE\orca\workspaces\StockTrace\home-qa"
+$apk = Join-Path $qaRoot "build\assembly-tracking-qa\stocktrace-assembly-demo.apk"
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+(Invoke-RestMethod "http://127.0.0.1:18778/api/v1/assembly/years").items
+(Get-FileHash $apk -Algorithm SHA256).Hash
+& $adb -s emulator-5554 reverse tcp:18778 tcp:18778
+& $adb -s emulator-5554 install -r $apk
+& $adb -s emulator-5554 shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.example.stocktrace/.MainActivity
+```
+
+홈에서 **주식 추적 → 국회의원 → 2026년 → 정당별**을 선택한다. 18778에서 제공하는 2025년·2026년 자료 모드는 모두 `EXAMPLE`이다. 정당·종목 목록과 의원 신고 상세에서 별도 배지를 제거했고, 연도·기준일과 ‘가예시’·‘예시 1명’ 등 원래 응답값은 유지했다. 기업 상세의 국회의원 보유 영역에서도 연도와 기준일을 확인할 수 있다.
+
+### Pixel 회귀 결과
+
+JVM 64건과 Pixel 계측 9건이 모두 통과했다. 이전 설치본에서 배지가 화면과 접근성 트리에 나타나 새 단언이 실패하는 것을 먼저 재현했다. `build/assembly-label-qa/`에 이전 결과(`red.log`), 수정 후 결과(`green-*.log`), 런처의 PNG와 접근성 트리를 보관했다.
+
+| 입력 | 기기에서 확인한 결과 |
+|---|---|
+| 18778 설치 서버, 양년 `EXAMPLE` | 정당별·종목별 목록과 상세에서 서버 기준일을 확인했다. 예시 배지와 공식 배지가 모두 사라졌고 가예시 신고 상세에는 공식 원문 버튼도 없었다. |
+| 격리한 가상 의원, 양년 `OFFICIAL` | 공식 배지를 유지했다. 양년 원문 버튼이 보낸 Android `ACTION_VIEW`에서 각각 해당 연도 국회공보 URL과 페이지를 대조했다. URL이 없는 경우에는 ‘원문 주소 미제공’과 공식 배지를 표시하고 버튼을 숨겼다. 이번 검사는 외부 PDF 렌더링 전 단계까지다. |
+| 격리한 정당 응답과 기업 상세 | 부분 자료와 같은 정당 재시도(503→503→200)에서 기준일이 유지됐다. 기업 상세의 시세 미수신 상황에서도 ‘2026년 공개 · 기준일 2025-12-31’과 의원 목록 열기를 확인했다. |
+
+일반 런처로 연 민주당 상세에서 제목의 위쪽은 전후 모두 y=193px였고 당명의 위쪽은 472px에서 354px로 올라왔다. 배지가 차지하던 행까지 사라졌다. 소유자 프로필에서 APK를 보존 설치한 뒤 양년 정당 목록, 종목별 목록, 삼성전자 보유 정당과 가예시 신고를 직접 열었다. 뒤로 돌아와 2026년 정당별 화면을 열어 두었고 기기에 설치된 APK와 위 파일의 해시가 일치했다. 원본 화면·좌표·해시는 `build/assembly-label-qa/final-owner.json`과 같은 폴더의 PNG에 있다. [Pixel 정당별 화면](assembly-tracking-frames/example-party-current.png)
+
+## 이전 시안 검증 기록
+
+당시 앱 소스는 `4b8cffaa9ec63bfcacd67a0452dfc269fbd0c79f`이며 데이터 계약 `da56a6a`를 포함한다. **주식 추적 → 국회의원 → 2026년 정당별 → 더불어민주당 → 소속 의원 → 가예시**에서 본인·배우자 구분과 LG전자 직전 320주를 볼 수 있다. 원본 캡처, 공개 HTTP 응답, 계측 로그는 같은 폴더에 있다. 기준 `0bff4af`에서는 의원 부분 안내, 확인된 0건 본문, 장애 재시도 경로 세 시험이 실패했고 `red-approved.log`에 기록했다.
+
+당시 빌드에서 JVM 60/60, 공시 화면 계측 6/6과 정상 앱을 여는 계측 시나리오 12/12가 통과했다. 시나리오는 기본 폭 의원 6개, 좁은 폭 의원 3개, 공시 회귀 3개다. 공시 추가 요청 실패 후 같은 행 복귀와 전체 공시 410 만료 후 첫 페이지 교체가 포함된다. 원본 출력을 `approved-final-default.log`, `approved-final-narrow.log`, `approved-final-regression.log`, `approved-final-ui.log`에 보관했다.
 
 12월 2일 11:36 KST, `install -r`로 보존 설치한 Pixel의 일반 런처에서 위 경로를 직접 눌러 가예시 신고 상세를 열어 두었다. 기기 설치 파일과 시연 APK의 SHA-256은 `21021ffa4ad678436f6363311b530f010ee0b1e3320e15e7408c57ecc62cb4fe`로 같았다. 크기 1280×2856, 밀도 480dpi, 글꼴 1.0 및 호스트 18767·18778 포트 연결을 확인했다. 인계 근거는 `handoff.json`과 `handoff.png`다.
 

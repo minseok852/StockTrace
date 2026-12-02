@@ -39,6 +39,8 @@ $env:FIRESTORE_ACCESS_TOKEN = gcloud auth print-access-token --impersonate-servi
 
 ## Android 에뮬레이터가 오프라인일 때
 
+**주식 추적 → 국회의원**은 포트 18778을 사용한다. [의원 시연 APK 설치·실행](docs/qa/assembly-tracking.md#의원-시연-apk-설치)
+
 관심 종목·종목 상세 시연 APK는 기기의 `127.0.0.1:18767`로 접속한다. Android Studio의 기본 ▶ Run 빌드는 `10.0.2.2:8080`을 사용한다. PC에서 HTTP 200이 나오고 포트를 연결해도 기본 빌드는 계속 8080에 요청한다. 아래 명령은 이 시연 PC의 PowerShell에서 실행한다.
 
 1. **백엔드를 확인한다.** 서버가 꺼져 있으면 이 PC에 준비된 시연 스크립트로 시작한다. 마지막 줄의 `200`은 PC에서 삼성전자 시세를 읽었다는 뜻이다. [백엔드 실행 방법](./backend/README.md)
