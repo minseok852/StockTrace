@@ -95,11 +95,13 @@ internal class AssemblyReports(val years: List<AnnualReport>, val stocks: Map<St
         val old = prior?.members?.find { it.id == member.id }?.positions().orEmpty()
         val now = member.positions()
         val remaining = old.toMutableList()
-        val comparisons = now.map { row ->
+        val currentRows = now.map { row ->
             val match = row.position.identity?.let { id -> remaining.find { it.position.identity == id } }
             if (match != null) remaining.remove(match)
             row to match
-        } + remaining.map { null to it }
+        }
+        val unpaired = currentRows.filter { it.second == null }.map { it.first.position }
+        val comparisons = currentRows + remaining.map { null to it }
         val items = if (member.holdings == null) emptyList() else comparisons.map { (latest, earlier) ->
             val key = (latest ?: earlier!!).position
             val before = earlier?.quantity
@@ -111,8 +113,16 @@ internal class AssemblyReports(val years: List<AnnualReport>, val stocks: Map<St
                 delta < 0 -> "DECREASE"
                 else -> "UNCHANGED"
             }
+            val presence = when {
+                latest != null -> "CURRENT"
+                key.code == null -> "UNKNOWN"
+                // Different owner keys alone do not prove two relatives are distinct across editions.
+                unpaired.any { it.relationship == key.relationship && (it.code == null || it.code == key.code) } -> "UNKNOWN"
+                else -> "PREVIOUS_ONLY"
+            }
             mapOf("stockCode" to key.code, "stockName" to key.name, "relationship" to key.relationship,
-                "previousShares" to before, "shares" to current, "deltaShares" to delta, "comparisonStatus" to status)
+                "previousShares" to before, "shares" to current, "deltaShares" to delta, "comparisonStatus" to status,
+                "reportPresence" to presence)
         }
         return member.fields() + mapOf("previousYear" to prior?.year, "sourceUrl" to member.url, "items" to items)
     }

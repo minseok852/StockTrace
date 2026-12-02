@@ -117,10 +117,46 @@ class AssemblyTest {
         assertEquals(320L, lg["previousShares"].asLong)
         assertTrue(lg["shares"].isJsonNull && lg["deltaShares"].isJsonNull)
         assertEquals("UNKNOWN", lg["comparisonStatus"].asString)
+        assertEquals("CURRENT", lg["reportPresence"].asString)
         val missing = get("members/ex-3/holdings?year=2026")
         assertEquals("UNLINKED", missing["reportStatus"].asString)
         assertTrue(missing["sourceUrl"].isJsonNull && missing.getAsJsonArray("items").size() == 0)
         assertEquals("UNAVAILABLE", get("stocks?year=2026&partyId=other")["coverage"].asString)
+    }
+
+    @Test fun reportPresenceComparesSourceRowsIndependentlyOfTheirQuantity() {
+        val lg = Position("066570", "LG전자", "self", "SELF")
+        val before = Member("qa-member", "검증", "other", listOf(Holding(lg, 320)))
+        val old = AnnualReport(2025, "2024-12-31", "EXAMPLE", listOf(before))
+        fun rows(vararg current: Holding, prior: Holding = Holding(lg, 320)): List<Map<*, *>> {
+            val member = before.copy(holdings = current.toList())
+            val year = AnnualReport(2026, "2025-12-31", "EXAMPLE", listOf(member))
+            val previous = old.copy(members = listOf(before.copy(holdings = listOf(prior))))
+            val api = AssemblyReports(listOf(year, previous), assemblyExamples.stocks)
+            return (api.detail(year, member)["items"] as List<*>).map { it as Map<*, *> }
+        }
+        val missingQuantity = rows(Holding(lg, null)).single()
+        val priorOnly = rows().single()
+        for (row in listOf(missingQuantity, priorOnly)) {
+            assertEquals(320L, row["previousShares"])
+            assertNull(row["shares"])
+            assertNull(row["deltaShares"])
+            assertEquals("UNKNOWN", row["comparisonStatus"])
+        }
+        assertEquals("CURRENT", missingQuantity["reportPresence"])
+        assertEquals("PREVIOUS_ONLY", priorOnly["reportPresence"])
+        val zero = rows(Holding(lg, 0)).single()
+        assertEquals("CURRENT", zero["reportPresence"])
+        assertEquals(-320L, zero["deltaShares"])
+
+        val unidentified = lg.copy(code = null)
+        assertEquals(listOf("CURRENT", "UNKNOWN"), rows(Holding(unidentified, 30)).map { it["reportPresence"] })
+        assertEquals("UNKNOWN", rows(prior = Holding(unidentified, 320)).single()["reportPresence"])
+        val child = lg.copy(owner = "edition-A", relationship = "FAMILY")
+        val otherKey = child.copy(owner = "edition-B")
+        val uncertainOwner = rows(Holding(otherKey, 300), prior = Holding(child, 320))
+        assertEquals(listOf("CURRENT", "UNKNOWN"), uncertainOwner.map { it["reportPresence"] })
+        assertTrue(uncertainOwner.all { it["deltaShares"] == null })
     }
 
     @Test fun pagingFiltersAndErrors() {
