@@ -1,6 +1,8 @@
 package com.example.stocktrace.tracking
 
 import android.graphics.Bitmap
+import android.app.Instrumentation
+import android.content.Intent
 import android.view.KeyEvent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -12,6 +14,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.text.NumberFormat
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -82,6 +85,86 @@ class AssemblyLauncherQaTest {
     private fun party(id: String) = hasTestTag("assembly-party-$id")
     private fun stock(code: String) = hasTestTag("assembly-stock-$code")
     private fun grouped(value: Long) = NumberFormat.getIntegerInstance(Locale.KOREA).format(value)
+
+    @Test fun memberSourceFollowsTheChosenEditionAndMember() {
+        assumeTrue(mode in setOf("synthetic-source", "example-source", "missing-source"))
+        val args = InstrumentationRegistry.getArguments()
+        val year = args.getString("year", "2026")
+        val name = "가예시"
+        val official = mode == "synthetic-source"
+        val hits = get("$base/assembly/members?year=$year&q=" + java.net.URLEncoder.encode(name,"UTF-8")).getJSONArray("items")
+        val who = (0 until hits.length()).map(hits::getJSONObject).single { it.getString("name")==name }
+        val pid = who.getString("partyId")
+        val id = who.getString("memberId")
+        assertEquals("ex-1",id)
+        val data = get("$base/assembly/members/$id/holdings?year=$year")
+        assertEquals(if (mode=="example-source") "EXAMPLE" else "OFFICIAL", data.getString("dataMode"))
+        enter()
+        place(option("${year}년")).performClick()
+        val period = data.getString("referenceDate").replace('-', '.')
+        place(hasText(period, substring=true))
+        val code = "005930"
+        if (official) {
+            val detail = get("$base/assembly/stocks/$code/parties?year=$year")
+            val parties = detail.getJSONArray("items")
+            val slice = (0 until parties.length()).map(parties::getJSONObject).single { it.getString("partyId")==pid }
+            place(option("종목별")).performClick()
+            place(stock(code)).performClick()
+            place(party(pid)).assert(hasText(grouped(slice.getLong("shares"))+"주", substring=true))
+            back()
+            place(option("정당별")).performClick()
+        }
+        place(party(pid)).performClick()
+        val rosterLabel=if (mode=="example-source") "소속 의원" else "당시 소속이 확인된 정기공개 신고자"
+        place(hasTestTag("assembly-party-members")).assert(hasText(rosterLabel)).performClick()
+        val entry = place(hasTestTag("assembly-member-$id")).assert(hasText(name))
+        val pos = entry.getUnclippedBoundsInRoot()
+        entry.performClick()
+        place(hasText("$name 의원", substring=true))
+        place(hasText(period,substring=true))
+        val source = hasTestTag("assembly-source-open")
+        if (official) {
+            val expected = data.getString("sourceUrl")
+            val expectedDocument = if (year=="2026") "187346" else "168626"
+            assertEquals("https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=$expectedDocument&fileNum=3#page=1",expected)
+            val qty=if (year=="2026") listOf("SELF" to 1240,"SPOUSE" to 80) else listOf("SELF" to 1000)
+            for ((relationship,quantity) in qty) {
+                place(hasTestTag("assembly-holding-$relationship-$code"))
+                val row = hasTestTag("assembly-holding-$relationship-$code")
+                ui.onNode(hasText(grouped(quantity.toLong())+"주", substring=true) and hasAnyAncestor(row), useUnmergedTree=true).assertIsDisplayed()
+            }
+            val captured = AtomicReference<String>()
+            val monitor = object: Instrumentation.ActivityMonitor() {
+                override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                    if (intent.action==Intent.ACTION_VIEW) {
+                        captured.set(intent.dataString)
+                        return Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED,null)
+                    }
+                    return null
+                }
+            }
+            place(hasText("국회공보 공개목록"))
+            val page=expected.substringAfter("#page=", "")
+            if(page.isNotEmpty()) place(hasText("PDF ${page}쪽부터"))
+            place(source)
+            capture("$year-$id-before")
+            ins.addMonitor(monitor)
+            try {
+                ui.onNode(source).performClick()
+                ui.waitUntil(10000) { captured.get()!=null }
+                assertEquals(expected,captured.get())
+            } finally { ins.removeMonitor(monitor) }
+            place(hasText("$name 의원",substring=true))
+            capture("$year-$id-return")
+        } else {
+            place(hasText(if(mode=="example-source") "예시 데이터" else "원문 주소 미제공"))
+            ui.onNode(source).assertDoesNotExist()
+            capture("$year-$id")
+        }
+        back()
+        ui.onNode(hasTestTag("assembly-member-$id")).assertIsDisplayed()
+        assertEquals(pos,ui.onNode(hasTestTag("assembly-member-$id")).getUnclippedBoundsInRoot())
+    }
 
     @Test fun memberTrackingOpensFromTheLauncher() {
         assumeTrue(mode == "entry")
