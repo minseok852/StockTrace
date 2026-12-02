@@ -1,6 +1,7 @@
 package com.example.stocktrace.tracking
 
 import com.example.stocktrace.detail.IssuerDisclosure
+import com.example.stocktrace.detail.ReceiptTrade
 import com.example.stocktrace.home.state.HomeSection
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,17 @@ internal sealed interface TrackingItem {
 }
 
 internal data class TrackingPage(val period: TrackingPeriod, val items: List<TrackingItem>, val nextCursor: String?)
+internal data class TrackingHoldings(val previousShares: Long?, val currentShares: Long?, val deltaShares: Long?,
+    val changePercent: BigDecimal?)
+internal data class TrackingQuote(val stockCode: String, val securityType: String, val priceKrw: Long,
+    val tradingDate: String, val kind: String, val asOf: String?)
+internal data class TrackingTransaction(val trade: ReceiptTrade, val comparisonStatus: String,
+    val differenceKrw: BigDecimal?, val differencePercent: BigDecimal?)
+internal data class TrackingDisclosure(val receiptNo: String, val filedOn: String, val reportAsOf: String?,
+    val stockCode: String?, val companyName: String, val reporterName: String?, val relationship: String?,
+    val position: String?, val ownershipPercent: BigDecimal?, val isCorrection: Boolean, val latestReceiptNo: String?,
+    val holdings: TrackingHoldings, val comparisonQuote: TrackingQuote?, val transactions: List<TrackingTransaction>?,
+    val sourceUrl: String?)
 internal data class TrackingState(val days: Int = 30, val filter: TrackingFilter = TrackingFilter.ALL,
     val requestedPeriod: TrackingPeriod? = null, val summary: HomeSection<TrackingSummary> = HomeSection(),
     val list: HomeSection<TrackingPage> = HomeSection())
@@ -33,5 +45,5 @@ internal interface TrackingActions {
     fun selectFilter(filter: TrackingFilter)
     fun loadMore()
     fun retry(area: TrackingArea)
-    suspend fun sourceUrl(receiptNo: String): String?
+    suspend fun disclosure(receiptNo: String): TrackingDisclosure
 }
