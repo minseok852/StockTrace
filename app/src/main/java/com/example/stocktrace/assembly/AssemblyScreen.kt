@@ -135,9 +135,7 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                     if (page.view != HoldingView.MEMBER) item { Note("${year.year}년 공개 · 기준일 " + year.referenceDate.replace('-', '.')) }
                     if (page.view == HoldingView.PARTY) {
                         item {
-                            val count = party?.memberCount?.let { (if (year.dataMode == "EXAMPLE") "예시 " else "") + it.grouped() + "명" } ?: "인원 미확인"
-                            AssemblyRow(year.partyMembersLabel, count, "assembly-party-members",
-                                open = if (party?.memberCount == 0) null else ({ membersExpanded = !membersExpanded }))
+                            PartyMembersRow(year, party) { membersExpanded = !membersExpanded }
                         }
                         if (membersQuery != null) {
                             val members = state.sections[membersQuery]?.data as? AssemblyResult.Members
@@ -242,9 +240,22 @@ private fun PartyLogo(id: String) {
 }
 
 @Composable
+internal fun PartyMembersRow(year: AssemblyYear, party: AssemblyParty?, toggle: () -> Unit) {
+    val count = party?.memberCount?.let { (if (year.dataMode == "EXAMPLE") "예시 " else "") + it.grouped() + "명" } ?: "인원 미확인"
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AssemblyRow(year.partyMembersLabel, count, "assembly-party-members",
+            open = if (party?.memberCount == 0) null else toggle)
+        if (year.dataMode == "OFFICIAL" && party?.memberCount == 0 && party.coverage != "COMPLETE") {
+            Note("추가로 당시 소속이 확인되면 인원은 달라질 수 있어요.")
+        }
+    }
+}
+
+@Composable
 private fun AssemblyRow(name: String, value: String, tag: String? = null, logo: (@Composable () -> Unit)? = null,
                         open: (() -> Unit)? = null) {
-    val interactive = if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClick = open)
+    val interactive = if (open == null) Modifier.semantics(mergeDescendants = true) {}
+        else Modifier.clickable(role = Role.Button, onClick = open)
     BoxWithConstraints(Modifier.fillMaxWidth().clip(StockTraceShapes.card).background(StockTraceColors.card)
         .then(if (tag == null) Modifier else Modifier.testTag(tag)).then(interactive)
         .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
