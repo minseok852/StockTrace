@@ -123,6 +123,34 @@ class AssemblyDataTest {
         }
     }
 
+    @Test fun declaredShareQuantitiesPreserveExactDecimalsIntegerZeroAndUnknown() {
+        val official = current.replace("EXAMPLE", "OFFICIAL")
+        val values = listOf(
+            """"shares":null,"sharesExact":"10.709951"""" to "10.709951주",
+            """"shares":null,"sharesExact":"0.012345678901234567890"""" to "0.012345678901234567890주",
+            """"shares":0,"sharesExact":null""" to "0주",
+            """"shares":1240""" to "1,240주",
+            """"shares":null,"sharesExact":null""" to "수량 미확인",
+            """"shares":null""" to "수량 미확인",
+            """"shares":null,"sharesExact":"1e-2"""" to "수량 미확인",
+            """"shares":null,"sharesExact":1.25""" to "수량 미확인"
+        )
+        val rows = values.joinToString { (fields, _) ->
+            """{"stockName":"테스트","relationship":"SELF","comparisonStatus":"UNKNOWN",$fields}"""
+        }
+        serve({ path ->
+            if (path == "/assembly/years") 200 to """{"items":[{$official}]}"""
+            else 200 to """{$official,"memberId":"m","name":"신고자","reportStatus":"LINKED","items":[$rows]}"""
+        }) { actions, _ ->
+            actions.start()
+            actions.state.first { it.year != null }
+            val query = AssemblyQuery.Holdings("m")
+            actions.load(query)
+            val result = actions.finished(query).data as AssemblyResult.Holdings
+            assertEquals(values.map { it.second }, result.items.map { it.amountLabel() })
+        }
+    }
+
     @Test fun partyCoverageAndHoldingsKeepZerosUnknownFamilyAndUnlinkedIndependent() = serve({ path ->
         when (path) {
             "/assembly/years" -> 200 to years

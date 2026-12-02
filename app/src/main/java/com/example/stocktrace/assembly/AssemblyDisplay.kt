@@ -29,7 +29,10 @@ internal fun AssemblyStock.quantityLabel(showChange: Boolean): String = listOfNo
     if (showChange) deltaShares?.let(::holdingChangeLabel) ?: "증감 미확인" else null
 ).joinToString(" · ")
 
-internal fun DeclaredHolding.amountLabel(): String = shares?.let { "${it.grouped()}주" } ?: "수량 미확인"
+internal fun DeclaredHolding.amountLabel(): String {
+    val quantity = shares?.grouped() ?: sharesExact ?: return "수량 미확인"
+    return "${quantity}주"
+}
 
 internal fun DeclaredHolding.comparisonNote(mode: String): String? {
     val previous = previousShares ?: return null
