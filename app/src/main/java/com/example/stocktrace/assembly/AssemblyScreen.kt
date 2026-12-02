@@ -31,7 +31,9 @@ import com.example.stocktrace.tracking.*
 import com.example.stocktrace.ui.design.*
 import java.io.Serializable
 
-private enum class HoldingView { PARTY, STOCK }
+private enum class HoldingView(val title: String) {
+    PARTY("정당별 보유 종목"), STOCK("종목별 보유 정당"), MEMBER("재산 신고 비교")
+}
 private data class HoldingPage(val view: HoldingView, val id: String, val name: String) : Serializable
 
 @Composable
@@ -47,6 +49,7 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
         val query = when (page?.view) {
             HoldingView.PARTY -> AssemblyQuery.Stocks(page.id)
             HoldingView.STOCK -> AssemblyQuery.StockParties(page.id)
+            HoldingView.MEMBER -> AssemblyQuery.Holdings(page.id)
             null -> if (byStock) AssemblyQuery.Stocks() else AssemblyQuery.Parties
         }
         LaunchedEffect(year, query) {
@@ -67,9 +70,15 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
             ?.items?.find { it.partyId == page?.id }
         val open: (HoldingPage) -> Unit = { target -> if (target != path.lastOrNull()) path = ArrayList(path + target) }
         scrollPages.SaveableStateProvider(screenKey) {
+            var membersExpanded by rememberSaveable { mutableStateOf(false) }
+            val membersQuery = if (page?.view == HoldingView.PARTY && membersExpanded)
+                AssemblyQuery.Members(partyId = page.id, reportStatus = "LINKED") else null
+            LaunchedEffect(year, membersQuery) {
+                if (year != null && membersQuery != null) actions.load(membersQuery)
+            }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = StockTraceLayout.pageInset,
                 end = StockTraceLayout.pageInset, top = trackingTopPadding(), bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(if (page == null) 8.dp else 14.dp)) {
+                verticalArrangement = Arrangement.spacedBy(if (page == null) 8.dp else 16.dp)) {
                 if (page == null) {
                     item { TrackingHeading() }
                     item { TrackingTargets(true, corporate) }
@@ -112,38 +121,72 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = back) { Icon(painterResource(R.drawable.stock_back), "뒤로가기", Modifier.size(20.dp)) }
-                            Text(if (page.view == HoldingView.PARTY) "정당별 보유 종목" else "종목별 보유 정당",
+                            Text(page.view.title,
                                 Modifier.semantics { heading() }, style = StockTraceType.stockName)
                         }
                     }
                     item { ModeLabel(year) }
-                    item {
+                    if (page.view != HoldingView.MEMBER) item {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (page.view == HoldingView.PARTY) PartyLogo(page.id) else StockLogo(page.id, page.name)
                             Text(page.name, style = StockTraceType.listPrice)
                         }
                     }
-                    item { Note("${year.year}년 공개 · 기준일 " + year.referenceDate.replace('-', '.')) }
+                    if (page.view != HoldingView.MEMBER) item { Note("${year.year}년 공개 · 기준일 " + year.referenceDate.replace('-', '.')) }
                     if (page.view == HoldingView.PARTY) {
-                        item { AssemblyRow("소속 의원", party?.memberCount?.let { it.grouped() + "명" } ?: "인원 미확인") }
-                        if (party?.stockCount != null && party.stockCount > 0) item {
+                        item {
+                            val count = party?.memberCount?.let { (if (year.dataMode == "EXAMPLE") "예시 " else "") + it.grouped() + "명" } ?: "인원 미확인"
+                            AssemblyRow("소속 의원", count, "assembly-party-members",
+                                open = if (party?.memberCount == 0) null else ({ membersExpanded = !membersExpanded }))
+                        }
+                        if (membersQuery != null) {
+                            val members = state.sections[membersQuery]?.data as? AssemblyResult.Members
+                            if (members != null && members.items.isEmpty()) item { Note("연결된 신고서가 없어요.") }
+                            items(members?.items.orEmpty(), key = { "member-" + it.memberId }) { member ->
+                                AssemblyRow(member.name, "재산 신고 보기", "assembly-member-${member.memberId}") {
+                                    open(HoldingPage(HoldingView.MEMBER, member.memberId, member.name))
+                                }
+                            }
+                            item { AssemblyLoadState(state, membersQuery, actions) }
+                        }
+                        if (result is AssemblyResult.Stocks && result.coverage == "COMPLETE" && result.items.isNotEmpty()
+                            && party?.stockCount != null && party.stockCount > 0) item {
                             SectionTitle("의원 본인 보유분 · ${party.stockCount.grouped()}종목")
                         }
-                    } else item { SectionTitle("정당별 본인 보유분") }
+                    } else if (page.view == HoldingView.STOCK) item { SectionTitle("정당별 본인 보유분") }
                 }
                 when (result) {
-                    is AssemblyResult.Parties -> items(result.items, key = { it.partyId }) { row ->
-                        AssemblyRow(row.partyName, row.stockCountLabel(), "assembly-party-${row.partyId}",
-                            { PartyLogo(row.partyId) }) { open(HoldingPage(HoldingView.PARTY, row.partyId, row.partyName)) }
+                    is AssemblyResult.Parties -> {
+                        if (result.items.isEmpty()) item { Note("이 연도의 정당 자료가 없어요.") }
+                        items(result.items, key = { it.partyId }) { row ->
+                            AssemblyRow(row.partyName, row.stockCountLabel(), "assembly-party-${row.partyId}",
+                                { PartyLogo(row.partyId) }) { open(HoldingPage(HoldingView.PARTY, row.partyId, row.partyName)) }
+                        }
                     }
                     is AssemblyResult.Stocks -> {
+                        val partial = result.coverage == "PARTIAL"
+                        if (partial) {
+                            item { SectionTitle("일부 보유 자료만 확인됐어요") }
+                            item { Note("본인 명의 주식 중 수량이 확인된 종목만 표시해요.") }
+                            if (result.items.isNotEmpty()) item { Text("확인된 보유 종목", style = StockTraceType.stockName) }
+                        } else if (result.coverage == "UNAVAILABLE") {
+                            item { SectionTitle("보유 자료 미확인") }
+                            item { Note("공개 자료에서 본인 명의 보유 종목을 확인할 수 없어요.") }
+                        } else if (result.items.isEmpty()) {
+                            item { SectionTitle("본인 명의 보유 종목 0건") }
+                            item { Note((if (page?.view == HoldingView.PARTY) "소속 의원의 신고 자료를 모두 확인했어요.\n" else "") +
+                                "이 기준일에 보유한 국내 상장 종목이 없어요.") }
+                        }
                         items(result.items, key = { it.stockCode }) { row ->
-                            AssemblyRow(row.stockName, row.quantityLabel(page != null), "assembly-stock-${row.stockCode}",
+                            AssemblyRow(row.stockName, row.quantityLabel(page != null && !partial), "assembly-stock-${row.stockCode}",
                                 { StockLogo(row.stockCode, row.stockName) }) { open(HoldingPage(HoldingView.STOCK, row.stockCode, row.stockName)) }
                         }
-                        if (result.items.isNotEmpty() && page != null) item { Note("본인 보유 합계 · 소속 의원 변동도 합계에 반영돼요.") }
+                        if (result.items.isNotEmpty() && page != null && !partial) item { Note("본인 보유 합계 · 소속 의원 변동도 합계에 반영돼요.") }
                     }
                     is AssemblyResult.StockParties -> {
+                        if (result.coverage == "PARTIAL") item { Note("일부 보유 자료만 확인됐어요") }
+                        if (result.coverage == "UNAVAILABLE") item { Note("보유 자료 미확인") }
+                        if (result.coverage == "COMPLETE" && result.items.isEmpty()) item { Note("이 종목을 보유한 정당이 없어요.") }
                         items(result.items, key = { it.partyId }) { row ->
                             val amount = listOf(row.holderCount?.let { it.grouped() + "명" } ?: "인원 미확인",
                                 row.shares?.let { it.grouped() + "주" } ?: "수량 미확인").joinToString(" · ")
@@ -153,6 +196,7 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                         }
                         if (result.items.isNotEmpty()) item { Note("보유가 확인된 그룹만 표시해요.") }
                     }
+                    is AssemblyResult.Holdings -> if (year != null) memberDeclaration(year, result)
                     else -> Unit
                 }
                 item {

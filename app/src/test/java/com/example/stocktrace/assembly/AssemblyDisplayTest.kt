@@ -4,6 +4,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AssemblyDisplayTest {
+    @Test fun declarationKeepsUnknownCurrentAndKnownPreviousWithoutInventingChanges() {
+        val unknown = DeclaredHolding(null, "종목", "SELF", 320, null, null, "UNKNOWN")
+        assertEquals("수량 미확인", unknown.amountLabel())
+        assertEquals("직전 320주", unknown.historyLabel())
+        val family = unknown.copy(relationship = "SPOUSE", previousShares = null, shares = 80)
+        assertEquals("80주", family.amountLabel())
+        assertEquals("비교 자료 없음", family.historyLabel())
+        val compared = unknown.copy(previousShares = 1000, shares = 1240, deltaShares = 240, comparisonStatus = "INCREASE")
+        assertEquals("240주 증가", compared.amountLabel())
+        assertEquals("1,000주 → 1,240주", compared.historyLabel())
+    }
+
     @Test fun partyCountDistinguishesVerifiedZeroPartialCountsAndMissingRecords() {
         fun label(count: Int?, coverage: String) =
             AssemblyParty("p", "정당", 1, 1, count, coverage).stockCountLabel()
