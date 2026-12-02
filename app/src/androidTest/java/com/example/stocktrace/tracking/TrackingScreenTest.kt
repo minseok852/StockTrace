@@ -25,6 +25,21 @@ class TrackingScreenTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private val period = TrackingPeriod("2026-07-02", "2026-07-31")
 
+    @Test fun bothLoadingCardsKeepThePrototypeHeightAndGap() {
+        ui.runOnUiThread {
+            ui.activity.setContent { StockTraceTheme {
+                TrackingScreen(TrackingState(), {}, {}, {}, {}, {}, { _, _ -> }, {})
+            } }
+        }
+        val cards = ui.onAllNodesWithTag("tracking-loading-card")
+        cards.assertCountEquals(2)
+        val first = cards[0].getUnclippedBoundsInRoot()
+        val second = cards[1].getUnclippedBoundsInRoot()
+        assertEquals(142f, (first.bottom - first.top).value, 1f)
+        assertEquals(142f, (second.bottom - second.top).value, 1f)
+        assertEquals(12f, (second.top - first.bottom).value, 1f)
+    }
+
     @Test fun appendFailureReplacesRowsUntilTheSamePageRetrySucceeds() {
         val trade = TrackingItem.Trade("receipt", 1, period.to, "005930", "테스트", null, null,
             "BUY", "장내매수", period.to, 10L, null, null)

@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,6 +47,7 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
     val title = if (state.filter.isReport) state.filter.label + " 공시" else "거래 내역"
     val period = page?.period ?: state.summary.data?.period
     val topPadding = trackingTopPadding()
+    val firstLoad = page == null && state.summary.data == null && state.summary.failure == null && state.list.failure == null
     key(state.days, state.filter) {
         val delayed = delayedFirstPage(state.list)
         RecoverablePage(state.list, listState, more, { retry(TrackingArea.LIST) },
@@ -67,8 +69,9 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
                 item(key = "basis") {
                     FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
                         verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(if (state.initialLookupFailed) "조회 기간" else "공시 접수일", style = StockTraceType.stockName.copy(fontSize = 15.sp))
+                        Text(if (firstLoad || state.initialLookupFailed) "조회 기간" else "공시 접수일", style = StockTraceType.stockName.copy(fontSize = 15.sp))
                         if (state.initialLookupFailed) Caption("공시 접수일 기준 · ${state.filter.label}")
+                        else if (firstLoad) Caption("공시 접수일 기준")
                         else if (period != null) Caption("마지막 완결 ${state.days}일 · " + period.to.replace('-', '.') + " 기준")
                     }
                 }
@@ -94,11 +97,11 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
                     }
                     return@LazyColumn
                 }
-                if (page == null && state.summary.data == null && state.summary.failure == null && state.list.failure == null) {
+                if (firstLoad) {
                     item("first-load") {
-                        Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Box(Modifier.fillMaxWidth().background(StockTraceColors.card, StockTraceShapes.card)
-                                .padding(horizontal = 16.dp, vertical = 4.dp)) { TrackingLoading(false, delayed) }
+                                .padding(horizontal = 18.dp, vertical = 5.dp)) { TrackingLoading(false, delayed, prominent = true) }
                             repeat(2) { LoadingCard() }
                         }
                     }
@@ -262,14 +265,19 @@ private fun LazyListScope.trackingRows(section: HomeSection<TrackingPage>, repor
 
 @Composable
 private fun LoadingCard() {
-    Column(Modifier.fillMaxWidth().border(1.dp, StockTraceColors.divider, StockTraceShapes.card).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val block = Modifier.height(12.dp).background(StockTraceColors.divider, StockTraceShapes.badge)
-        Spacer(Modifier.width(90.dp).then(block))
-        Spacer(Modifier.width(134.dp).then(block))
-        Spacer(Modifier.align(Alignment.End).width(110.dp).then(block))
+    Column(Modifier.fillMaxWidth().testTag("tracking-loading-card")
+        .border(1.dp, StockTraceColors.divider, StockTraceShapes.card)
+        .padding(start = 16.dp, end = 16.dp, top = 19.dp, bottom = 14.dp)) {
+        val block = Modifier.background(Color(0xFFE5E5E5), RoundedCornerShape(4.dp))
+        Spacer(Modifier.size(88.dp, 15.dp).then(block))
+        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.size(136.dp, 10.dp).then(block))
+        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.align(Alignment.End).size(111.dp, 16.dp).then(block))
+        Spacer(Modifier.height(13.dp))
         HorizontalDivider(color = StockTraceColors.divider)
-        Spacer(Modifier.width(90.dp).then(block))
+        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.size(88.dp, 8.dp).then(block))
     }
 }
 
@@ -287,15 +295,16 @@ private fun delayedFirstPage(section: HomeSection<TrackingPage>): Boolean {
 }
 
 @Composable
-private fun TrackingLoading(nextPage: Boolean, delayed: Boolean = false) {
+private fun TrackingLoading(nextPage: Boolean, delayed: Boolean = false, prominent: Boolean = false) {
     Row(Modifier.fillMaxWidth().heightIn(min = StockTraceLayout.touchTarget),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = StockTraceColors.selectedText)
-        Caption(when {
+        val label = when {
             nextPage -> "다음 공시를 불러오는 중이에요."
             delayed -> "공시를 불러오는 데 시간이 걸리고 있어요."
             else -> "공시를 불러오고 있어요."
-        })
+        }
+        if (prominent) Text(label, style = StockTraceType.stateTitle) else Caption(label)
     }
 }
 
