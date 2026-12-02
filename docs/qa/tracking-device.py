@@ -18,6 +18,8 @@ METHODS = {
     "live": "periodsAndFiltersMatchTheirPublicResponses",
     "narrow": "periodsAndFiltersMatchTheirPublicResponses",
     "states": "emptyMissingFailureAndRetry",
+    "period-routes": "changingPeriodsKeepsEachSelectedFilterAcrossAllSixRoutes",
+    "reset-errors": "selectedTrackingTabLeavesInitialAndAppendErrorsAtTheFirstPage",
     "pages": "pageRetryAndDetailReturnKeepReportFilterAndPosition",
     "source": "realTradeOpensItsFiledDocumentAndReturnsToTheSameCard",
     "source-page": "realTradeOpensItsFiledDocumentAndReturnsToTheSameCard",
