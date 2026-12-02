@@ -15,6 +15,8 @@ cases={
     "entry":(assembly,"memberTrackingOpensFromTheLauncher",18778),
     "home":(assembly,"bothRecentHomeFilingsReturnToTheirOriginalCards",18778),
     "live":(assembly,"bothYearsAndEveryPartyUseTheSelectedSnapshot",18778),
+    "members":(assembly,"annualMemberAndPartyDetailsMatchTheInstalledServer",18778),
+    "two-members":(assembly,"openingTheRosterFetchesOnlyTheReportsTheUserSelects",18873),
     "design":(assembly,"bothYearsAndEveryPartyUseTheSelectedSnapshot",18873),
     "narrow":(assembly,"bothYearsAndEveryPartyUseTheSelectedSnapshot",18778),
     "official":(assembly,"officialSourceLabelAndToolbarBack",18873),

@@ -152,15 +152,27 @@ class AssemblyLauncherQaTest {
         place(option("2026년")).assertIsSelected()
         place(party("democratic")).performClick()
         place(hasText("더불어민주당"))
-        place(retry)
+        val retryBounds = place(retry).getUnclippedBoundsInRoot()
+        assertTrue(retryBounds.bottom.value - retryBounds.top.value >= 48)
+        val normalType = context.resources.configuration.fontScale == 1f
+        if (normalType) assertEquals(112f, retryBounds.right.value - retryBounds.left.value, 2f)
+        place(hasText("보유 종목을 불러오지 못했어요"))
         ui.onNode(stock("005930")).assertDoesNotExist()
+        top()
         capture("party-503")
-        ui.onNode(retry).performClick()
+        place(retry).performClick()
         place(retry)
         setMode("party-partial")
         ui.onNode(retry).performClick()
         place(stock("005930")).assert(hasText("1,240주", substring = true))
+        place(hasText("일부 보유 자료만 확인됐어요"))
         place(hasText("예시 데이터"))
+        val history = get(base.removeSuffix("/api/v1") + "/_qa").getJSONArray("requests")
+        val attempts = (0 until history.length()).map(history::getJSONObject)
+            .filter { it.getString("path").contains("/assembly/stocks?") }.takeLast(3)
+        assertEquals(listOf(503, 503, 200), attempts.map { it.getInt("status") })
+        val query = attempts.map { it.getString("path") }.distinct().single()
+        assertTrue(query.contains("partyId=democratic") && query.contains("year=2026"))
         top()
         capture("partial-recovered")
         back()
@@ -186,8 +198,15 @@ class AssemblyLauncherQaTest {
         place(hasText("예시 데이터"))
         if (input == "party-partial") {
             place(stock("005930")).assert(hasText("1,240주", substring = true))
+            place(hasText("일부 보유 자료만 확인됐어요"))
         } else {
             ui.onNode(stock("005930")).assertDoesNotExist()
+            if (input == "party-zero") {
+                place(hasText("본인 명의 보유 종목 0건"))
+            } else {
+                place(hasText("미확인", substring = true) or hasText("확인하지", substring = true))
+                ui.onNodeWithText("본인 명의 보유 종목 0건").assertDoesNotExist()
+            }
         }
         top()
         capture("detail")
@@ -272,5 +291,121 @@ class AssemblyLauncherQaTest {
             place(option("종목별")).assertIsSelected()
             place(option("${year}년")).assertIsSelected()
         }
+    }
+
+    @Test fun annualMemberAndPartyDetailsMatchTheInstalledServer() {
+        assumeTrue(mode == "members")
+        enter()
+        val roster = hasTestTag("assembly-party-members")
+        place(party("people-power")).performClick()
+        place(hasText("본인 명의 보유 종목 0건"))
+        place(roster).assertHasNoClickAction()
+        top()
+        capture("complete-zero")
+        back()
+        place(party("other")).performClick()
+        place(hasText("보유 자료 미확인"))
+        ui.onNodeWithText("본인 명의 보유 종목 0건").assertDoesNotExist()
+        place(roster).performClick()
+        place(hasText("연결된 신고서가 없어요."))
+        top()
+        capture("unavailable")
+        back()
+        for ((year, partyId) in listOf(2026 to "democratic", 2025 to "democratic", 2025 to "people-power")) {
+            place(option("${year}년")).performClick()
+            val parent = place(party(partyId))
+            val parentBounds = parent.getUnclippedBoundsInRoot()
+            parent.performClick()
+            val query = get("$base/assembly/members?year=$year&partyId=$partyId&reportStatus=LINKED")
+            val member = query.getJSONArray("items").getJSONObject(0)
+            val id = member.getString("memberId")
+            val holdings = get("$base/assembly/members/$id/holdings?year=$year")
+            assertEquals("EXAMPLE", holdings.getString("dataMode"))
+            if (year == 2026) {
+                place(hasText("일부 보유 자료만 확인됐어요"))
+                place(stock("005930")).assert(hasText("1,240주", substring = true))
+                top()
+                capture("partial")
+            }
+            place(roster).performClick()
+            val link = hasTestTag("assembly-member-$id")
+            val memberRow = place(link)
+            memberRow.assert(hasText(member.getString("name"), substring = true))
+            val memberBounds = memberRow.getUnclippedBoundsInRoot()
+            memberRow.performClick()
+            place(hasText("재산 신고 비교"))
+            place(hasText("보유 주식 변화"))
+            place(hasText(member.getString("name"), substring = true))
+            place(hasText(holdings.getString("referenceDate").replace('-', '.'), substring = true))
+            val items = holdings.getJSONArray("items")
+            if (year == 2026) {
+                val rows = (0 until items.length()).map(items::getJSONObject)
+                val lg = rows.single { it.getString("stockCode") == "066570" && it.getString("relationship") == "SELF" }
+                assertEquals(320, lg.getInt("previousShares"))
+                assertTrue(lg.isNull("shares") && lg.isNull("deltaShares"))
+                val personalSamsung = place(hasTestTag("assembly-holding-SELF-005930"))
+                personalSamsung.assert(hasAnyDescendant(hasText("240주 증가")))
+                personalSamsung.assert(hasAnyDescendant(hasText("1,000주 → 1,240주")))
+                val personalLg = place(hasTestTag("assembly-holding-SELF-066570"))
+                personalLg.assert(hasAnyDescendant(hasText("수량 미확인")))
+                personalLg.assert(hasAnyDescendant(hasText("직전 320주")))
+                personalLg.assert(!hasAnyDescendant(hasText("증가", substring = true) or hasText("감소", substring = true)))
+                place(hasText("배우자·가족 보유 신고", substring = true))
+                val spouse = place(hasTestTag("assembly-holding-SPOUSE-005930"))
+                spouse.assert(hasAnyDescendant(hasText("80주")))
+                spouse.assert(hasAnyDescendant(hasText("신고 관계 · 배우자")))
+                spouse.assert(hasAnyDescendant(hasText("비교 자료 없음")))
+                capture("family")
+                place(hasText("재산 신고 비교")).assertIsDisplayed()
+                capture("holdings")
+            } else {
+                val shares = items.getJSONObject(0).getLong("shares")
+                place(hasText(grouped(shares) + "주", substring = true))
+                ui.onNodeWithText("수량 미확인", substring = true).assertDoesNotExist()
+                if (partyId == "people-power") {
+                    ui.onNodeWithText("LG전자", substring = true).assertDoesNotExist()
+                }
+            }
+            back()
+            ui.onNode(link).assertIsDisplayed()
+            assertEquals(memberBounds, ui.onNode(link).getUnclippedBoundsInRoot())
+            back()
+            ui.onNode(party(partyId)).assertIsDisplayed()
+            assertEquals(parentBounds, ui.onNode(party(partyId)).getUnclippedBoundsInRoot())
+            place(option("${year}년")).assertIsSelected()
+        }
+    }
+
+    @Test fun openingTheRosterFetchesOnlyTheReportsTheUserSelects() {
+        assumeTrue(mode == "two-members")
+        setMode("two-members")
+        enter()
+        place(party("democratic")).performClick()
+        place(hasTestTag("assembly-party-members")).performClick()
+        val first = hasTestTag("assembly-member-qa-first")
+        val second = hasTestTag("assembly-member-qa-second")
+        place(first).assert(hasText("첫째예시", substring = true))
+        place(second).assert(hasText("둘째예시", substring = true))
+        fun reportRequests(): List<String> {
+            val history = get(base.removeSuffix("/api/v1") + "/_qa").getJSONArray("requests")
+            return (0 until history.length()).map { history.getJSONObject(it).getString("path") }
+                .filter { it.contains("/holdings?") }
+        }
+        assertTrue(reportRequests().isEmpty())
+        for ((row, amount) in listOf(second to "230주", first to "110주")) {
+            val link = place(row)
+            val bounds = link.getUnclippedBoundsInRoot()
+            link.performClick()
+            place(hasText(amount))
+            place(hasText(if (row == second) "둘째예시 의원" else "첫째예시 의원", substring = true))
+            back()
+            ui.onNode(row).assertIsDisplayed()
+            assertEquals(bounds, ui.onNode(row).getUnclippedBoundsInRoot())
+        }
+        val expected = listOf("qa-second", "qa-first").map { "/api/v1/assembly/members/$it/holdings?year=2026" }
+        val actual = reportRequests()
+        assertEquals(expected, actual)
+        File(context.filesDir, "assembly-$mode-requests.json").writeText(org.json.JSONArray(actual).toString(2))
+        capture("restored")
     }
 }

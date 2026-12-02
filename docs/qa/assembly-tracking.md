@@ -2,7 +2,7 @@
 
 ## 대상과 근거
 
-기준은 `main d4eee85`, 기기는 `Pixel_10_Pro` API 37.2(5554)다. 기존 일반 앱과 인증 정보를 유지하고 기기 포트 18778을 사용했다. 의원 명단·검색·신고서 화면은 별도 기능이다. [국회의원 보유 시안](https://www.figma.com/design/vffh5rjHdioDiQrClJd0XX/StockTrace?node-id=178-2850) · [공시 조회 개정 시안](https://www.figma.com/design/vffh5rjHdioDiQrClJd0XX/StockTrace?node-id=282-2265)
+기준은 `main d4eee85`, 기기는 `Pixel_10_Pro` API 37.2(5554)다. 기존 일반 앱과 인증 정보를 유지하고 기기 포트 18778을 사용했다. 정당 상세에서 연결된 의원을 선택하면 해당 연도의 재산 신고를 볼 수 있다. 독립 의원 검색과 전체 명단 화면은 후속 범위다. [국회의원 보유 시안](https://www.figma.com/design/vffh5rjHdioDiQrClJd0XX/StockTrace?node-id=178-2850) · [공시 조회 개정 시안](https://www.figma.com/design/vffh5rjHdioDiQrClJd0XX/StockTrace?node-id=282-2265)
 
 - **최초 실패.** 기준 설치본에서 ‘주식 추적 → 국회의원’을 누르는 계측이 탭의 `Disabled` 상태에서 실패했다. 기존 화면의 추가 페이지 요청에만 503을 반환했을 때는 예전 행이 보였으며, 새 전면 오류의 ‘다시 불러오기’가 나타나지 않아 회귀 시험이 실패했다. 로컬 근거는 `build/assembly-tracking-qa/red.log`와 `red-append.log`다.
 - **서버 실측.** 18778의 두 공개 연도 모두 `EXAMPLE`이다. 정당 소속은 해당 연도의 공개 당시 값이다. 공개 응답으로 의원별 명의 행과 종목별 합계·정당별 합계·종목 보유 의원 수를 독립 대조했다. 두 연도 각각 6개 정당 그룹과 3개 예시 의원이 있었다. 확인한 JSON은 `build/assembly-tracking-qa/assembly-api.json`에 저장했다.
@@ -36,17 +36,34 @@
 
 ## 디자인 대조
 
-의원 두 연도의 정당별 시작 2장, 종목별 시작 2장, 각 당 보유 12장, 각 종목의 정당별 보유 4장을 합해 20개 비교판에 원본·시안 수치 대역·설치 서버를 함께 담았다. 2026년 LG전자는 설치 서버의 종목 목록에서 누락되므로 해당 비교판 오른쪽에는 실제로 제공된 목록을 실었다. 빈칸을 0주로 치환하지 않았다. 실제 검색·명단·개별 신고서 이동은 후속 화면이다. [2026년 LG전자](assembly-tracking-frames/131-7883.jpg) · [2025년 LG전자](assembly-tracking-frames/131-8642.jpg) · [그 외·무소속](assembly-tracking-frames/138-3373.jpg)
+의원 두 연도의 정당별 시작 2장, 종목별 시작 2장, 각 당 보유 12장, 각 종목의 정당별 보유 4장을 합해 20개 비교판에 원본·시안 수치 대역·설치 서버를 함께 담았다. 2026년 LG전자는 설치 서버의 종목 목록에서 누락되므로 해당 비교판 오른쪽에는 실제로 제공된 목록을 실었다. 빈칸을 0주로 치환하지 않았다. 정당의 소속 의원 행을 펼치면 연결된 개별 신고서로 이동한다. [2026년 LG전자](assembly-tracking-frames/131-7883.jpg) · [2025년 LG전자](assembly-tracking-frames/131-8642.jpg) · [그 외·무소속](assembly-tracking-frames/138-3373.jpg)
 
 공시 비교판은 원본 8장, 개정 8장과 같은 상태의 기기 화면을 묶었다. 기본 페이지 20행의 마지막에서 더 보기·추가 로딩·마지막 안내가 보인다. 시안의 두 행 고정 예와 스크롤 위치가 다르다. 추가 실패는 사용자가 확정한 전면 오류 동작으로 대조했다. [첫 조회](assembly-tracking-frames/282-2268.jpg) · [지연](assembly-tracking-frames/282-2327.jpg) · [추가 전](assembly-tracking-frames/282-2387.jpg) · [추가 중](assembly-tracking-frames/282-2462.jpg) · [마지막](assembly-tracking-frames/282-2538.jpg) · [첫 실패](assembly-tracking-frames/282-2614.jpg) · [추가 실패](assembly-tracking-frames/282-2669.jpg) · [0건](assembly-tracking-frames/282-2745.jpg)
 
+## 승인된 의원 상태 네 화면
+
+| 승인 시안 | Pixel에서 사용한 입력과 결과 |
+|---|---|
+| [일부 확인 297:4232](assembly-tracking-frames/297-4232.jpg) | 설치 서버의 2026년 더불어민주당은 `PARTIAL`이다. 예시 표시와 기준일 2025.12.31 아래에 일부 확인 문구와 삼성전자 본인 1명·1,240주가 함께 표시됐다. |
+| [수량 미확인 297:4282](assembly-tracking-frames/297-4282.jpg) | 설치 서버의 같은 연도·정당에서 연결된 의원 목록을 펼치고 응답의 `ex-1` 가예시를 눌렀다. 개인 신고에서 본인 삼성전자 1,000→1,240주(+240), 본인 LG전자 직전 320주와 현재 수량 미확인, 배우자 삼성전자 80주와 비교 자료 없음을 각각 해당 행에서 확인했다. LG 행은 증가·감소를 표시하지 않았다. |
+| [확인된 0건 297:4353](assembly-tracking-frames/297-4353.jpg) | 시안과 동일한 민주당의 `COMPLETE` 0종목은 격리 응답이다. 설치 서버에서는 2026년 국민의힘이 같은 0건 안내를 표시했다. 그 외·무소속은 소속 1명, 보유 자료 미확인, 연결된 신고서 없음으로 표시됐다. |
+| [조회 실패 297:4403](assembly-tracking-frames/297-4403.jpg) | 격리 서버에서 `year=2026&partyId=democratic&limit=20`을 두 번 503으로 응답한 뒤 200을 반환했다. 같은 연도·정당의 재시도에서 삼성전자 1,240주와 부분 안내가 복구됐다. 공개 연도 503과 200 빈 연도 목록도 따로 재현했다. |
+
+공개 연도 2025년으로 바꿔 같은 가예시의 1,000주와 당시 국민의힘 소속 나예시(`ex-2`)의 680주를 확인했다. 상세에서 뒤로 가면 펼친 명단의 같은 의원 행이 같은 화면 좌표에 있었고, 한 번 더 뒤로 가면 원래 정당과 선택 연도가 복원됐다. 320dp·글꼴 1.5에서도 의원별 선택, 가족 구역 스크롤, 실제 수치·기준일 및 복귀를 확인했다. 설치 서버는 두 연도 모두 `EXAMPLE`이다. 공식 재산공개 원문과의 일치 여부는 이 기기 시험의 범위 밖이다.
+
+[320dp에서 개인 신고 상단과 가족 구역까지 스크롤한 화면](assembly-tracking-frames/member-scroll.jpg)
+
+같은 연도·같은 당에 신고서가 연결된 두 명은 격리 입력으로 검증했다. 명단을 펼친 시점의 개인 신고 요청은 0회였다. 둘째를 눌러 230주, 뒤로 간 뒤 첫째를 눌러 110주를 확인했다. 서버에서 관찰한 개인 요청은 순서대로 `qa-second`, `qa-first` 각 1회였고 둘 다 2026년이었다. [실행한 테스트](../../app/src/androidTest/java/com/example/stocktrace/tracking/AssemblyLauncherQaTest.kt)
+
+재시도 버튼은 최초 Pixel 캡처에서 약 129dp로 시안의 112dp보다 넓었다. 수정 후 427dp로 정규화한 검은 배경은 시안 x=44~156, y=406~454와 기기 x=44~157, y=407~454였다(끝 좌표 제외). 기기의 실제 터치 높이는 48dp 이상이었다. 실패한 같은 GET의 503→503→200 응답과 복원 결과는 `assembly-failure.log`, 픽셀 경계는 `retry-button-bounds.json`에 남겼다.
+
 ## 재현
 
-의원 보유 자료의 부분 집계, 미확인 수량, 확인된 0건, 실패·재시도 네 전용 화면은 사용자 검토 중이다. 위 20개 대조는 연도·정당·종목 정상 탐색과 응답값에 대한 결과다. 예시 의원의 개별 신고 상세에 해당하는 미확인 수량 화면은 API의 `현재 null / 직전 320주`까지 확인했다. 전용 화면 기기 합격 판정은 보류했다. [네 상태 검토본](https://www.figma.com/design/vffh5rjHdioDiQrClJd0XX/StockTrace?node-id=297-4231)
+최종 앱 소스는 `4b8cffaa9ec63bfcacd67a0452dfc269fbd0c79f`이며 데이터 계약 `da56a6a`를 포함한다. 일반 시연 APK는 `build/assembly-tracking-qa/stocktrace-assembly-demo.apk`다. **주식 추적 → 국회의원 → 2026년 정당별 → 더불어민주당 → 소속 의원 → 가예시**에서 본인·배우자 구분과 LG전자 직전 320주를 볼 수 있다. 원본 캡처, 공개 HTTP 응답, 계측 로그는 같은 폴더에 있다. 기준 `0bff4af`에서는 의원 부분 안내, 확인된 0건 본문, 장애 재시도 경로 세 시험이 실패했고 `red-approved.log`에 기록했다.
 
-일반 앱에는 데이터 `da56a6a`, 첫 실패 합동 재시도 `a77bf9a`, 로딩 카드 간격 `0bff4af`가 포함됐다. 이 조합에서 JVM 59/59와 Pixel의 `TrackingScreenTest` 6/6이 통과했다. 기기 로그와 원본 캡처는 `build/assembly-tracking-qa/`에 있다. 동일 폴더의 `stocktrace-assembly-demo.apk`가 시연용 일반 APK다. 기존 거래 추적 시연 APK는 별도 경로에 보존했다.
+최종 빌드에서 JVM 60/60, 공시 화면 계측 6/6과 정상 앱을 여는 계측 시나리오 12/12가 통과했다. 시나리오는 기본 폭 의원 6개, 좁은 폭 의원 3개, 공시 회귀 3개다. 공시 추가 요청 실패 후 같은 행 복귀와 전체 공시 410 만료 후 첫 페이지 교체가 포함된다. 원본 출력을 `approved-final-default.log`, `approved-final-narrow.log`, `approved-final-regression.log`, `approved-final-ui.log`에 보관했다.
 
-2026-12-02 11:12 KST에 일반 APK를 `install -r`로 업데이트한 기기에서 런처 → 주식 추적 → 국회의원 → 2026년 정당별 화면을 열었다. 1280×2856, 480dpi, 글꼴 1.0과 기존 포트 18767 및 18778 연결을 확인했다. APK와 기기 설치 파일의 SHA-256은 `8ad2d0fcbddbc54f8053e793e6f30aa6efcd31ee327669b484ae2e695834c7c8`로 같았다. 인계 당시 화면과 좌표는 `handoff.png` 및 `handoff.json`에 있다.
+12월 2일 11:36 KST, `install -r`로 보존 설치한 Pixel의 일반 런처에서 위 경로를 직접 눌러 가예시 신고 상세를 열어 두었다. 기기 설치 파일과 시연 APK의 SHA-256은 `21021ffa4ad678436f6363311b530f010ee0b1e3320e15e7408c57ecc62cb4fe`로 같았다. 크기 1280×2856, 밀도 480dpi, 글꼴 1.0 및 호스트 18767·18778 포트 연결을 확인했다. 인계 근거는 `handoff.json`과 `handoff.png`다.
 
 시연 APK는 일반 Firebase 설정을 사용한다. 기기 인증 없이 공개 조회만 실행했다. 18778은 설치 서버, 18872는 공시 결손·실패·지연 대역, 18873은 의원 시안/오류 대역이다. 아래 계측 드라이버는 Pixel_10_Pro 5554에만 실행하고 각 대역 검사가 끝나면 기기 포트 18778을 다시 호스트 18778로 연결한다. 기기에서 로그인하거나 관심 문서를 쓰는 동작은 이 시험에 포함하지 않았다.
 
@@ -60,5 +77,6 @@ python docs/qa/tracking-fixture.py 18872
 python docs/qa/assembly-fixture.py
 # 두 대역이 준비된 뒤 실행
 python docs/qa/assembly-device.py entry home live design official narrow reports states pages disclosure-progress disclosure-failure report-failure report-states
-python docs/qa/assembly-device.py --narrow disclosure-progress report-failure
+python docs/qa/assembly-device.py members two-members party-partial party-zero party-unavailable empty-years assembly-failure
+python docs/qa/assembly-device.py --narrow members assembly-failure party-zero disclosure-progress report-failure
 ```
