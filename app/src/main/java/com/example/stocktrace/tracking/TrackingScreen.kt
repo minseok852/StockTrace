@@ -67,8 +67,9 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
                 item(key = "basis") {
                     FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
                         verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("공시 접수일", style = StockTraceType.stockName.copy(fontSize = 15.sp))
-                        if (period != null) Caption("마지막 완결 ${state.days}일 · " + period.to.replace('-', '.') + " 기준")
+                        Text(if (state.initialLookupFailed) "조회 기간" else "공시 접수일", style = StockTraceType.stockName.copy(fontSize = 15.sp))
+                        if (state.initialLookupFailed) Caption("공시 접수일 기준 · ${state.filter.label}")
+                        else if (period != null) Caption("마지막 완결 ${state.days}일 · " + period.to.replace('-', '.') + " 기준")
                     }
                 }
                 item(key = "period") {
@@ -77,6 +78,21 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
                             TrackingOption("${days}일", state.days == days, Modifier.weight(1f), expand = true) { selectDays(days) }
                         }
                     }
+                }
+                if (state.initialLookupFailed) {
+                    item("first-error") {
+                        Column(Modifier.fillMaxWidth().padding(top = 18.dp)
+                            .background(StockTraceColors.card, StockTraceShapes.card)
+                            .padding(horizontal = 20.dp, vertical = 24.dp)) {
+                            Text("공시를 불러오지 못했어요", style = StockTraceType.stateTitle)
+                            Spacer(Modifier.height(8.dp))
+                            Text("잠시 후 다시 시도해 주세요.", style = StockTraceType.stateBody, color = StockTraceColors.secondaryText)
+                            Spacer(Modifier.height(20.dp))
+                            Button(onClick = { retry(TrackingArea.INITIAL) }, modifier = Modifier.heightIn(min = StockTraceLayout.touchTarget),
+                                contentPadding = PaddingValues(horizontal = 16.dp)) { Text("다시 불러오기") }
+                        }
+                    }
+                    return@LazyColumn
                 }
                 if (page == null && state.summary.data == null && state.summary.failure == null && state.list.failure == null) {
                     item("first-load") {

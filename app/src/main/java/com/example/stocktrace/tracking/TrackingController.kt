@@ -94,6 +94,7 @@ private class TrackingController(private val api: TrackingRepository, private va
     override fun retry(area: TrackingArea) {
         if (current.requestedPeriod == null) return start()
         when (area) {
+            TrackingArea.INITIAL -> if (current.initialLookupFailed) begin(current.days)
             TrackingArea.SUMMARY -> if (current.summary.failure != null) summary()
             TrackingArea.LIST -> {
                 val error = current.list.failure ?: return

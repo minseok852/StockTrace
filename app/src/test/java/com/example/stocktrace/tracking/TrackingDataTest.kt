@@ -93,6 +93,30 @@ class TrackingDataTest {
         assertEquals("INELIGIBLE_REASON",detail.transactions.single().comparisonStatus)
     }
 
+    @Test fun oneRetryAfterBothInitialFailuresResolvesThePeriodBeforeFetchingRows() {
+        val attempts = AtomicInteger()
+        serve({ path ->
+            when {
+                attempts.incrementAndGet() <= 2 -> 503 to "{}"
+                path.startsWith("/disclosures?") -> 200 to page(reports = true).replace("2026-10-31", "2026-11-23")
+                else -> 200 to page(trade.replace("OTHER", "SELL").replace("수증", "장내매도")).replace("2026-10-31", "2026-11-23")
+            }
+        }) { actions, paths ->
+            actions.selectFilter(TrackingFilter.SELL)
+            actions.selectDays(7)
+            actions.state.first { it.summary.failure != null && it.list.failure != null }
+            actions.retry(TrackingArea.INITIAL)
+            actions.retry(TrackingArea.INITIAL)
+            val recovered = actions.state.first { it.summary.data != null && it.list.data != null }
+            assertEquals(TrackingFilter.SELL, recovered.filter)
+            assertEquals(7, recovered.days)
+            assertEquals(4, paths.size)
+            assertEquals(paths.first(), paths[2])
+            assertTrue(paths[3].contains("days=7") && paths[3].contains("tradeType=SELL") &&
+                paths[3].contains("to=2026-11-29"))
+        }
+    }
+
     @Test fun retriesFailedCursorAndRestartsExpiredPageWithoutLosingOtherSection() {
         val attempts = AtomicInteger()
         serve({ path ->

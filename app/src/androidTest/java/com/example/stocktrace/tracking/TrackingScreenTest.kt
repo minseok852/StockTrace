@@ -139,10 +139,12 @@ class TrackingScreenTest {
                     list = HomeSection(failure = failure)), {}, {}, {}, { sections += it }, {}, { _, _ -> }, {})
             } }
         }
-        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("목록 다시 시도"))
-        ui.onNodeWithText("목록 다시 시도").performClick()
+        ui.onNodeWithText("공시를 불러오지 못했어요").assertIsDisplayed()
+        ui.onNodeWithText("요약 다시 시도").assertDoesNotExist()
+        ui.onNodeWithText("목록 다시 시도").assertDoesNotExist()
+        ui.onNodeWithText("다시 불러오기").performClick()
         ui.onNodeWithText("이 기간에 해당하는 거래가 없어요.").assertDoesNotExist()
         ui.onNodeWithText("마지막 완결 30일 · 2026.07.31 기준").assertDoesNotExist()
-        assertEquals(listOf(TrackingArea.LIST), sections)
+        assertEquals(listOf(TrackingArea.INITIAL), sections)
     }
 }
