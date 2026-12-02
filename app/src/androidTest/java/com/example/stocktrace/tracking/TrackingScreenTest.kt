@@ -1,21 +1,55 @@
 package com.example.stocktrace.tracking
 
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.example.stocktrace.MainActivity
 import com.example.stocktrace.detail.ReceiptTrade
 import com.example.stocktrace.home.state.HomeFailure
 import com.example.stocktrace.home.state.HomeSection
 import com.example.stocktrace.ui.design.StockTraceTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class TrackingScreenTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private val period = TrackingPeriod("2026-07-02", "2026-07-31")
+
+    @Test fun firstViewportShowsBothTradeQuantitiesWithFullSizeControls() {
+        val first = TrackingItem.Trade("report1", 1, period.to, "005930", "삼성전자", "보고자", "상무",
+            "BUY", "장내매수", null, 3045L, null, null)
+        val second = first.copy(receiptNo = "report2", tradeType = "SELL", reason = "장내매도", deltaShares = -1250L)
+        val state = TrackingState(days = 7, summary = HomeSection(TrackingSummary(period, 2, 1, 1, 0, 0)),
+            list = HomeSection(TrackingPage(period, listOf(first, second), null)))
+        ui.runOnUiThread {
+            ui.activity.setContent { StockTraceTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                    Box(Modifier.requiredSize(427.dp, 824.dp)) {
+                        TrackingScreen(state, {}, {}, {}, {}, { _, _ -> })
+                    }
+                }
+            } }
+        }
+        val brand = ui.onNodeWithText("StockTrace").getUnclippedBoundsInRoot()
+        val card = ui.onNodeWithTag("tracking-card-report1/1").getUnclippedBoundsInRoot()
+        val quantity = ui.onNodeWithText("1,250주", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        // The prototype places the first card 499dp below its brand and shows 807dp of content below it.
+        assertTrue("첫 카드 위치: ${card.top - brand.top}", card.top - brand.top <= 507.dp)
+        assertTrue("두 번째 거래 수량: ${quantity.bottom - brand.top}", quantity.bottom - brand.top <= 807.dp)
+        listOf("7일", "보유량 증가", "보유량 감소", "전체 2건 보기", "전체").forEach {
+            ui.onNodeWithText(it).assertHeightIsAtLeast(48.dp)
+        }
+    }
 
     @Test fun detailShowsTheRequestedOriginalRowAndCanOpenItsKnownCorrection() {
         val rows = listOf(11, 12).map { number ->
