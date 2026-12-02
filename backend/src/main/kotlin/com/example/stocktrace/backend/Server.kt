@@ -105,7 +105,7 @@ internal fun serve(exchange: HttpExchange, repository: DartArchiveRepository, in
             }
             val today = LocalDate.now(seoul)
             if (insider) trades?.page(path.endsWith("/rankings"), params, today) ?: throw CoverageUnavailable()
-            else index.page(params, today)
+            else index.page(params, today, trades?.let { it::latestCompleteEnd })
         } catch (_: IllegalArgumentException) {
             return exchange.error(400, "INVALID_ARGUMENT", "조회 조건을 확인해 주세요.")
         } catch (_: CursorExpired) {

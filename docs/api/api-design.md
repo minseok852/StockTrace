@@ -38,7 +38,7 @@
 | `GET /stocks?codes=005930,000660` | 요청한 코드 일괄 조회 | 한 요청에 1~50개. 페이지를 나누지 않고 `nextCursor=null`을 반환한다. 요청 순서를 유지하고 중복은 첫 항목만, 미등록 코드는 결과에서 제외한다. 등록된 종목의 시세가 비었으면 종목은 포함한다. |
 | `POST /stocks/{stockCode}/views` | 로그인 후 종목 상세에 진입할 때 빈 본문과 `Authorization: Bearer <Firebase ID token>` 전송 | 성공 204. 형식·본문·쿼리 오류 400, 누락·무효·익명 인증 401, 미등록 종목 404, 다른 메서드 405, 인증 또는 저장소 이용 불가 503. 서버에서 UID와 시간을 결정한다. |
 | `GET /stocks/rankings` | `sort=VOLUME`의 첫 페이지 | `limit=20`(1~50). 홈 둘러보기는 현재 선택한 정렬에 `limit=3`, 홈 인기 종목은 `sort=MOST_FAVORITED&limit=3`을 명시한다. 전체 보기는 같은 정렬의 첫 페이지를 요청한다. |
-| `GET /disclosures` | 전체 기간, 모든 상장기업의 D002, `direction=ALL`의 첫 페이지 | `limit=20`(1~50). 공시 탭은 최초 요청에 `days=30`, 홈 카드는 `limit=2`를 명시한다. |
+| `GET /disclosures` | 전체 기간, 모든 상장기업의 D002, `direction=ALL`의 첫 페이지 | `limit=20`(1~50). 기업 추적은 최초 요청에 `days=30&period=LATEST_COMPLETE`, 홈 카드는 `limit=2`를 명시한다. |
 
 검색어는 앞뒤 공백을 제거하고 영문 대소문자를 구분하지 않는다. 빈 검색어는 전체 조회다. 종목코드는 앞의 0을 보존하는 6자리 문자열로 비교한다. `codes`와 `q`, `limit`, `cursor`를 함께 보내거나 코드 목록에 빈 항목을 넣으면 400이다. `total`은 검색 조건에 맞는 전체 종목 수이며 일괄 조회에서는 실제 반환한 고유 종목 수다.
 
@@ -59,7 +59,7 @@
 
 발행사별 목록은 같은 법인의 보통주·종류주식에 동일한 항목·건수·페이지 커서를 제공한다. 응답 항목의 종목코드는 공시에 연결된 코드를 유지한다. 종목 수집 후 공시를 수집하면 검증된 연결을 `disclosures.json`의 `issuers`에 함께 게시한다. 이전 종목 파일에 법인등록번호가 없으면 종류주식 연결을 추가하려면 종목을 다시 수집해야 한다.
 
-로컬 Kotlin 서버는 `collect` 명령으로 수집을 마친 뒤 게시한 공시 목록을 읽는다. 홈은 `GET /api/v1/disclosures?limit=2`, 공시 탭은 `GET /api/v1/disclosures?days=30`을 호출한다. [실행과 검증](../../backend/README.md)
+로컬 Kotlin 서버는 `collect` 명령으로 수집을 마친 뒤 게시한 공시 목록을 읽는다. 홈은 `GET /api/v1/disclosures?limit=2`, 기업 추적은 `GET /api/v1/disclosures?days=30&period=LATEST_COMPLETE&limit=1`로 전체 보고서 건수와 확정 기간을 읽는다. [실행과 검증](../../backend/README.md)
 
 | 입력 | 규칙 |
 |---|---|
@@ -233,6 +233,8 @@ DART 표본 10건의 대표 행 14개를 대조한 기록과 위의 보유량 �
 - **기간과 페이지**. 두 호출 모두 한국 날짜 기준 접수일 양끝을 포함하며 `period={from,to}`다. 홈 순위에서 날짜가 바뀌어도 상세에서 기간을 재현하도록 두 호출에 선택적 `to=YYYY-MM-DD`를 제공한다. 기본은 오늘이며 홈에서 받은 `period.to`를 상세로 전달한다. 미래 날짜·지원하지 않는 필터 조합은 400이다. 기본 20건, 최소 1건, 최대 50건과 1절의 커서 규칙을 적용한다.
 - **금액과 사람 수**. 최신 유효 D002의 원문에서 임원 자격, 발행사 종목코드와 일치하는 보통주, 장내거래 사유, 수량 및 양의 원화 단가를 확인한 행을 사용한다. 행별 `amountKrw = abs(deltaShares) × unitPriceKrw`를 십진수로 합산한다. 매수·매도를 각각 양의 금액으로 집계하고, 한 종목에서 같은 사람이 여러 번 거래해도 해당 방향의 `executiveCount`는 한 명이다. 같은 발행사 안에서 보고자 식별을 확인한 행만 집계한다. 기관·임원 자격 미확인 주요주주, 수증·증여, 철회·정정 전 행은 대상에서 제외한다. 정정 시 유효본으로 다시 계산한다.
 - **홈에서 상세로**. `scope=RANKED_EXECUTIVES`는 순위에 실제로 합산한 행만 돌려준다. 이때 `stockCode`, `days=30`, `tradeType=BUY` 또는 `SELL`이 필요하다. 원문 수집이 미완료여서 순위나 선택 구간의 거래 목록을 산출할 수 없으면 해당 영역에 503을 반환한다. 집계가 완료됐고 조건에 맞는 행이 없으면 200과 빈 배열이다.
+- **추적 기간**. `GET /disclosures`와 `GET /insider-trades`에 `days=7|30|90&period=LATEST_COMPLETE`를 주면 서버는 게시된 목록의 수집 범위에서 유효 공시 원문과 변동 표를 모두 확인할 수 있는 가장 최근의 연속 N일을 찾는다. 종료일은 서울의 오늘과 수집 종료일 중 이른 날짜까지다. 휴일 등 확인된 무공시일도 포함한다. 기간은 방향·거래 유형·종목 필터보다 먼저 전체 발행사로 결정한다. 완결된 N일이 없으면 503이고 완결 구간의 일치 행이 0개면 200이다. 추적 진입과 기간 변경 시 요약에서 이 조건으로 `period.from/to`를 읽고, 목록과 필터 변경 시 같은 `days`와 `to=YYYY-MM-DD`로 고정한다. 더보기는 첫 페이지의 쿼리와 커서를 사용한다. `/disclosures`에 종료일이나 완결 조건을 주려면 `days`가 필요하며, `period`와 `to`를 함께 보내거나 미래 날짜를 지정하면 400이다. 두 선택값을 생략한 기존 조회는 오늘 기준을 유지한다.
+- **전체 공시 N건 보기**. 보유량 변화의 `counts.total`을 누르면 같은 완결 기간의 `GET /disclosures?days=N&direction=ALL&to=종료일&limit=20`으로 전체 보고서를 연다. 증가·감소·무변동·미확인 보고서를 접수번호당 한 번 표시한다. 더보기는 같은 조건과 응답 커서를 쓰고, 전체 공시에서 돌아오면 기존 추적 필터와 읽던 페이지를 유지한다.
 - **주식 추적에서 필터 전환**. 초기 화면은 `/disclosures`의 기간별 `counts`와 `/insider-trades`의 거래 행을 함께 사용한다. 보유량 증가·감소를 누르면 `/disclosures?direction=INCREASE` 또는 `DECREASE`로 보고서 목록을 연다. 거래 유형을 누르면 `/insider-trades`로 전환하며 기간은 유지한다. `tradeType=ALL`은 수증 등 `OTHER` 행도 포함한다. 매수·매도는 원문 사유로 분류한다. 예컨대 수증만 기재된 보고서는 보유량 증가와 전체 거래에는 나타날 수 있다. 장내매수 검색에는 포함되지 않는다. 식별이 불완전한 일반 거래 행의 종목코드·거래일·단가·금액 등 미확인 값은 null이다. [기업 추적 시안](https://www.figma.com/design/vffh5rjHdioDiQrClJd0XX/StockTrace?node-id=103-1688)
 
 호출 예로 홈 매수액 순에서 삼성전자를 누르고 순위 응답의 `period.to`가 `2026-11-25`이면 `GET /api/v1/insider-trades?stockCode=005930&days=30&to=2026-11-25&tradeType=BUY&scope=RANKED_EXECUTIVES`로 연다. 종가 기준일은 별도의 `quote.tradingDate`다.

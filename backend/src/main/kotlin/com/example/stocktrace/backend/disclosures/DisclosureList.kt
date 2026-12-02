@@ -29,7 +29,8 @@ data class DisclosurePage(val period: Period?, val counts: Counts, val items: Li
 class CoverageUnavailable(val incompleteFilingDate: LocalDate? = null) : RuntimeException()
 class CursorExpired : RuntimeException()
 
-private data class Filter(val days: Int?, val issuer: String?, val direction: String, val limit: Int)
+private data class Filter(val days: Int?, val issuer: String?, val direction: String, val limit: Int,
+    val to: LocalDate?, val latestComplete: Boolean)
 private data class Selection(val period: Period?, val counts: Counts, val rows: List<DisclosureItem>) {
     val cursors = mutableMapOf<Int, UUID>()
 }
@@ -65,27 +66,45 @@ class DisclosureList {
             item.reporterName, null, item.position, null, item.isCorrection, Holdings(null,null,null,null), null)
     }
 
-    @Synchronized fun page(params: Map<String,String>, today: LocalDate): DisclosurePage {
-        require(params.keys.all { it in setOf("days", "stockCode", "direction", "limit", "cursor") })
+    fun page(params: Map<String,String>, today: LocalDate, completeEnd: ((Int, LocalDate) -> LocalDate)? = null): DisclosurePage {
+        require(params.keys.all { it in setOf("days", "stockCode", "direction", "limit", "cursor", "period", "to") })
         val days = params["days"]?.let { require(it in setOf("7","30","90")); it.toInt() }
+        val latest = params["period"]?.let {
+            require(it == "LATEST_COMPLETE" && days != null && "to" !in params)
+            true
+        } ?: false
+        val to = params["to"]?.let {
+            require(days != null && it.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")))
+            val date = try { LocalDate.parse(it) } catch (e: java.time.format.DateTimeParseException) {
+                throw IllegalArgumentException(e)
+            }
+            require(date.year > 0 && date <= today)
+            date
+        }
         val code = params["stockCode"]?.also { require(it.matches(stockCodePattern)) }
         val direction = params["direction"] ?: "ALL"
         require(direction in setOf("ALL","INCREASE","DECREASE"))
         val limit = (params["limit"] ?: "20").toIntOrNull()
         require(limit != null && limit in 1..50)
-        val continuation = params["cursor"]?.let {
+        val token = params["cursor"]?.let {
             val token = UUID.fromString(it)
             require(token.toString() == it)
-            val saved = continuations[token] ?: throw CursorExpired()
-            saved
+            token
         }
+        val end = if (latest && token == null) completeEnd?.invoke(requireNotNull(days), today) ?: throw CoverageUnavailable()
+            else to ?: today
+        return page(Filter(days, code, direction, limit, to, latest), end, token)
+    }
+
+    @Synchronized private fun page(request: Filter, endDate: LocalDate, token: UUID?): DisclosurePage {
+        val continuation = token?.let { continuations[it] ?: throw CursorExpired() }
         val mapping = continuation?.issuerByStock ?: issuerByStock
-        val issuer = code?.let { mapping[it] ?: throw CoverageUnavailable() }
-        val filter = Filter(days, issuer, direction, limit)
+        val issuer = request.issuer?.let { mapping[it] ?: throw CoverageUnavailable() }
+        val filter = request.copy(issuer = issuer)
         require(continuation == null || continuation.filter == filter)
-        val selection = continuation?.selection ?: selections.getOrPut(filter to today) { select(filter, today) }
+        val selection = continuation?.selection ?: selections.getOrPut(filter to endDate) { select(filter, endDate) }
         val start = continuation?.offset ?: 0
-        val end = minOf(start + limit, selection.rows.size)
+        val end = minOf(start + filter.limit, selection.rows.size)
         val next = if (end < selection.rows.size) {
             selection.cursors.getOrPut(end) { UUID.randomUUID() }.also {
                 continuations[it] = Continuation(filter, selection, end, mapping)
