@@ -36,6 +36,46 @@
 python tools/import-assembly-stocks.py annual-source.csv docs/assembly-data/2026-listed-stock-rows.csv --published-on 2026-03-26 --reference-date 2025-12-31
 ```
 
-두 연도 파일을 다시 읽어 위 네 보유 관계의 8개 수량과 증감을 확인했다. 추출기도 두 가지 헤더 형식, 비상장주식·국회사무처 직원 제외, 501개 신고 명세의 CSV 재저장을 검증했다. 전체 서비스 연결에는 국내 종목 마스터 매핑, 명의·의원 식별, 공개 당시 소속 확인이 남아 있다. 공식 [2025년 국회공보](https://www.assembly.go.kr/portal/cnts/cntsCont/dataA.do?cntsDivCd=NAMGZN&menuNo=601019&pdfClsCd=CPR&pdfId=379578)와 [2026년 국회공보](https://www.assembly.go.kr/portal/cnts/cntsCont/dataA.do?cntsDivCd=NAMGZN&menuNo=601019&pdfClsCd=CPR&pdfId=379837)의 상세 페이지가 이번 조회에서 HTTP 400을 반환하여 PDF 표를 직접 대조하지 못했다.
+초기 검증에서 국회공보 상세 페이지가 HTTP 400을 반환했다. 2026-12-02 재검증에서는 위 국회도서관의 공식 공개목록 PDF 두 파일을 직접 내려받아 표 전체를 대조했다.
 
 정보공개센터의 2025 공개 시트는 안내 탭에 출처 표시 및 비영리·2차적 저작물 작성 제한을 명시한다. 2026 저장소에서 데이터 재배포 허락은 확인하지 못했다. 내려받은 파일은 로컬 검증용으로 두고 Git 추적에서 제외했다. 공식 자료 이용에는 공직자윤리법 제13조의 목적 외 이용 제한도 적용된다. [2025 공개 시트 안내](https://docs.google.com/spreadsheets/d/182m4MFFj4Ho2cICo3PGy8RyxHZ3vwNklyo5yM4M5M4Q/edit#gid=438404318) · [공직자윤리법 제13조](https://www.law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1031723011)
+
+### 공식 PDF와 로컬 후보 스냅샷 검증 (2026-12-02)
+
+| 확인 대상 | 2025년 공개 | 2026년 공개 |
+|---|---:|---:|
+| PDF 물리 쪽수 / 정기공개 의원 신고자 | 958 / 299 | 893 / 287 |
+| PDF 상장주식 표 칸 / CSV 원천 행 | 256 / 254 | 247 / 247 |
+| 의원·명의 관계로 모아 대조한 명세 / 문자 불일치 | 254 / 0 | 235 / 0 |
+| 종목 명세가 연결된 신고자 / 자료 미연결 | 164 / 135 | 151 / 136 |
+| PDF에서 분리한 종목 명세 / 기준일 국내 코드 확인 | 1,746 / 966 | 1,735 / 826 |
+| 명시된 0주 / 정수 수량 미확인·소수 수량 | 545 / 80 | 455 / 64 |
+| 공개 당일 소속을 대조한 신고자 / 소속 미확인 | 50 / 249 | 45 / 242 |
+
+PDF 표의 명의·재산 종류·권리 명세 열을 경계선으로 나누어 읽었다. 다음 쪽에 이어지는 명세를 붙이고, 원천 501행을 신고자와 명의 관계별로 모아 공백을 제외한 문자 전체를 대조했다. 위 코드 확인 수는 주식 종목이 등장한 횟수다. 공시된 수량은 주 단위 정수만 저장하고, 괄호의 증감 수량은 현재 보유에 더하지 않는다. 명의별 종목을 비교할 근거가 없으면 직전 수량·차이는 미확인으로 남긴다. 배우자나 자녀는 두 신고에서 동일 명의인을 확인한 대조표가 있을 때만 연도를 넘어 연결한다.
+
+금융위원회 주식시세정보에서 재산 기준일 직전 거래일인 2024-12-30의 2,866개, 2025-12-30의 2,903개 증권 응답을 받았다. 해당 연도의 시장·종목명·단축코드·ISIN을 확인하며 공백을 제외한 명칭이 유일하게 일치할 때 코드를 연결한다. 외국주식, 옛 명칭, 유사 이름, 불명확한 주식 종류는 원문 명칭과 `code=null`을 남긴다. 0주로 명시한 행은 `quantity=0`이다. 상장주식 명세를 연결할 수 없는 신고자는 `holdings=null`이다. [금융위원회 주식시세정보](https://www.data.go.kr/data/15094808/openapi.do)
+
+연도별 신고자 성명·직위 집합은 가공 전 시트·CSV와 양방향 일치했다. 별도 임기 대조 결과 공개 당일 재적은 각각 300명·295명이다. 이 후보는 **해당 정기공개 신고자**를 모집단으로 사용한다. 열린국회 의원 이력과 대조한 의원 ID는 299명·287명 모두 연결했다. 당시 정당에 근거가 없는 신고자는 `party=null`로 두며 정당 집계에서 제외한다. 종목 전체의 본인 합계에는 소속 미확인 신고자의 확인 수량도 들어갈 수 있다.
+
+#### 재현
+
+Python 3.13, PyMuPDF 2.2, JDK 21을 사용했다. 로컬의 Git 제외 디렉터리(예: `build/official-assembly`)에 아래 입력을 준비한다.
+
+- `2025.pdf`, `2026.pdf`는 위 공식 공개목록 다운로드 원본이다. 변환기가 두 원본의 SHA-256을 대조한다.
+- `roster-source-2025.csv`는 2025년 상세 탭을 CSV로 내보낸 파일이다. `roster-source-2026.csv`는 위 고정 커밋의 원천 CSV다. 전체 신고자 명단 대조에 사용한다.
+- `--rows-dir`에는 `2025-listed-stock-rows.csv`, `2026-listed-stock-rows.csv`를 둔다. 위 추출 명령으로 재생성할 수 있다.
+- `--identities`는 연도별 `year,memberName,assemblyId,sourceUrl`, `--parties`는 `year,memberName,partyId,sourceUrl` CSV다. `--owners`는 양년 동일 명의인 근거를 확인한 `year,memberName,relation,ownerId,sourceUrl` CSV다. 각 대조표는 검증한 행만 입력한다. 소속·명의 대조표가 없으면 그 연결은 생략한다.
+
+```powershell
+# DATA_GO_KR_SERVICE_KEY는 실행 환경에서 주입한다.
+python -B tools/collect_assembly_master.py build/official-assembly 2025
+python -B tools/collect_assembly_master.py build/official-assembly 2026
+python -B -m unittest discover -s tools -p test_assembly_snapshot.py
+python -B tools/assembly_snapshot.py --inputs build/official-assembly --rows-dir docs/assembly-data --identities identities-2025.csv identities-2026.csv --parties verified-party.csv --owners owners.csv --output build/official-assembly/snapshot.json --audit build/official-assembly/audit.json
+./gradlew.bat --offline -p backend test --tests '*AssemblyTest' installDist
+```
+
+대조 기록에는 명의별 PDF 쪽과 CSV 레코드 번호, 코드·수량 미확인 종목, 대조에서 제외한 신고 사유가 남는다. 신고 상세의 원문 주소는 의원 신고가 시작되는 PDF 물리 쪽을 `#page=N`으로 가리킨다. 로컬 검증 후보의 SHA-256은 `e21b0b044d6254b53db61af06983ded7da5e71651eba8b0782e540a09afcfe77`이다. 검증용 서버에서 양년 586명 신고 상세 및 본인 보유가 확인된 156개·121개 종목의 집계를 대조했다. 공식 원문과의 대조에 사용한 후보이며, 시연 배포나 재제공 허용 여부는 별도 확인 대상이다.
+
+QA는 `127.0.0.1:18779`에서 최종 후보의 당적 확인 수 50명·45명, 미확인 수 249명·242명과 6개 그룹의 양년 집계를 확인했다. 두 연도 모두 ‘그 외·무소속’의 보유 집계 상태는 `UNAVAILABLE`이었다. QA 완료 후 검증 서버를 종료하고 포트 해제를 확인했다. 별도 시연 서버 18778과 시연 기기는 기존 상태를 유지했다.
