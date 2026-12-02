@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import coil.compose.SubcomposeAsyncImage
 import coil.network.HttpException
 import com.example.stocktrace.R
@@ -28,7 +29,7 @@ internal fun stockLogoUrl(code: String): String? = if (securityCode.matches(code
 private val unavailableSince = LruCache<String, Long>(512)
 
 @Composable
-internal fun StockLogo(code: String, name: String) = key(code) {
+internal fun StockLogo(code: String, name: String, size: Dp = StockTraceLayout.logoSize) = key(code) {
     val bundled = when (code) {
         "005930" -> R.drawable.stock_samsung
         "000660" -> R.drawable.stock_hynix
@@ -43,7 +44,7 @@ internal fun StockLogo(code: String, name: String) = key(code) {
         "321370" -> R.drawable.stock_321370
         else -> null
     }
-    val modifier = Modifier.size(StockTraceLayout.logoSize).clip(CircleShape)
+    val modifier = Modifier.size(size).clip(CircleShape)
     if (bundled != null) {
         Image(painterResource(bundled), null, modifier, contentScale = ContentScale.Fit)
     } else {

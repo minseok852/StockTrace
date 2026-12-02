@@ -41,6 +41,7 @@ import com.example.stocktrace.home.ui.*
 import com.example.stocktrace.search.StockSearchActions
 import com.example.stocktrace.search.StockSearchScreen
 import com.example.stocktrace.search.createStockSearchActions
+import com.example.stocktrace.tracking.*
 import com.example.stocktrace.ui.design.*
 
 class MainActivity : ComponentActivity() {
@@ -49,7 +50,7 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.LTGRAY)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         val model = ViewModelProvider(this)[HomeViewModel::class.java]
-        setContent { StockTraceTheme { StockTraceApp(this, model.actions, model.search, model.detail) } }
+        setContent { StockTraceTheme { StockTraceApp(this, model.actions, model.search, model.detail, model.tracking) } }
     }
 }
 
@@ -58,6 +59,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val stocks = AccountStocks(app.getString(R.string.account_stock_api))
     internal val search = createStockSearchActions(stocks, viewModelScope)
     internal val detail = createStockDetailActions(stocks, viewModelScope)
+    internal val tracking = createTrackingActions(stocks, viewModelScope)
 }
 
 private enum class Route(val label: String, val icon: Int) {
@@ -67,7 +69,8 @@ private enum class Route(val label: String, val icon: Int) {
 }
 
 @Composable
-private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: StockSearchActions, detail: StockDetailActions) {
+private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: StockSearchActions, detail: StockDetailActions,
+                          tracking: TrackingActions) {
     var route by rememberSaveable { mutableStateOf(Route.HOME) }
     var guide by rememberSaveable { mutableStateOf<ServiceGuide?>(null) }
     val state by actions.state.collectAsStateWithLifecycle()
@@ -76,6 +79,13 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
     var detailCode by rememberSaveable { mutableStateOf<String?>(null) }
     var detailSide by rememberSaveable { mutableStateOf<TradeSide?>(null) }
     var detailTo by rememberSaveable { mutableStateOf<String?>(null) }
+    var receipt by rememberSaveable { mutableStateOf<String?>(null) }
+    var receiptRow by rememberSaveable { mutableStateOf<Int?>(null) }
+    var correction by rememberSaveable { mutableStateOf<String?>(null) }
+    val closeReceipt = {
+        if (correction != null) correction = null
+        else { receipt = null; receiptRow = null }
+    }
     val closeDetail = {
         detailCode = null
         detailSide = null
@@ -90,8 +100,9 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
     }
     val destinations = HomeDestinations(search = enterSearch, stock = { detailCode = it },
         insider = { code, side, to -> detailSide = side; detailTo = to; detailCode = code })
-    BackHandler(detailCode != null || route != Route.HOME) {
+    BackHandler(receipt != null || detailCode != null || route != Route.HOME) {
         when {
+            receipt != null -> closeReceipt()
             guide != null -> guide = null
             detailCode != null -> closeDetail()
             else -> route = if (route == Route.SEARCH) searchOrigin else Route.HOME
@@ -99,6 +110,15 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
     }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
+            receipt?.let {
+                val receiptPages = rememberSaveableStateHolder()
+                val activeReceipt = correction ?: it
+                receiptPages.SaveableStateProvider(activeReceipt) {
+                    TrackingDisclosureRoute(activeReceipt, if (correction == null) receiptRow else null,
+                        tracking, closeReceipt, openCorrection = { latest -> correction = latest })
+                }
+                return@Column
+            }
             guide?.let {
                 ServiceGuideScreen(it) { guide = null }
                 return@Column
@@ -136,7 +156,12 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
                         Route.MY -> CompositionLocalProvider(LocalOpenServiceGuide provides { guide = it }) {
                             AccountScreen(activity)
                         }
-                        Route.TRACKING -> Unit
+                        Route.TRACKING -> {
+                            LaunchedEffect(tracking) { tracking.start() }
+                            val tracker by tracking.state.collectAsStateWithLifecycle()
+                            TrackingScreen(tracker, tracking::selectDays, tracking::selectFilter, tracking::loadMore,
+                                tracking::retry) { target, row -> receipt = target; receiptRow = row }
+                        }
                     }
                 }
             }
@@ -144,13 +169,9 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
                 verticalAlignment = Alignment.CenterVertically) {
                 listOf(Route.HOME, Route.TRACKING, Route.FAVORITES, Route.MY).forEach { tab ->
                     val selected = (if (route == Route.SEARCH) searchOrigin else route) == tab
-                    Column(Modifier.weight(1f).selectable(selected, role = Role.Tab,
-                        enabled = tab != Route.TRACKING || destinations.tracking != null) {
-                        if (tab == Route.TRACKING) destinations.tracking?.invoke()
-                        else {
-                            if (tab == Route.HOME && route == Route.HOME && state.fullSort != null) actions.closeFullList()
-                            route = tab
-                        }
+                    Column(Modifier.weight(1f).selectable(selected, role = Role.Tab) {
+                        if (tab == Route.HOME && route == Route.HOME && state.fullSort != null) actions.closeFullList()
+                        route = tab
                     }.padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         val color = if (selected) StockTraceColors.selectedText else StockTraceColors.secondaryText
