@@ -91,7 +91,13 @@ private class AssemblyController(private val api: AssemblyRepository, private va
             try {
                 val page = api.read(year, query, cursor)
                 ensureActive()
-                publish(HomeSection(data = if (cursor == null) page else appendPages(section.data, page)))
+                val result = if (cursor == null) page else appendPages(section.data, page)
+                if (result is AssemblyResult.Members) {
+                    val size = result.items.size
+                    require(result.items.distinctBy { it.memberId }.size == size)
+                    require(if (result.nextCursor == null) size == result.total else size in 1 until result.total)
+                }
+                publish(HomeSection(data = result))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

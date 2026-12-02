@@ -163,6 +163,65 @@ class AssemblyDataTest {
         }
     }
 
+    @Test fun partyRosterLoadsOnlySelectedDeclarationAndRetriesWrongPartyPageWithSameCursor() {
+        val roster = "/assembly/members?year=2026&partyId=other&limit=20"
+        val next = "$roster&cursor=page%2B2"
+        val attempts = AtomicInteger()
+        val linked = """{"memberId":"first","name":"첫째","partyId":"other","reportStatus":"LINKED"}"""
+        val unlinked = """{"memberId":"second","name":"둘째","partyId":"other","reportStatus":"UNLINKED"}"""
+        serve({ path ->
+            when (path) {
+                "/assembly/years" -> 200 to years
+                roster -> 200 to """{$current,"items":[$linked],"total":2,"nextCursor":"page+2"}"""
+                next -> {
+                    val row = if (attempts.incrementAndGet() == 1) unlinked.replace("other","reform") else unlinked
+                    200 to """{$current,"items":[$row],"total":2,"nextCursor":null}"""
+                }
+                "/assembly/members/second/holdings?year=2026" -> 200 to """{$current,"memberId":"second","name":"둘째",
+                    "partyId":"other","reportStatus":"UNLINKED","sourceUrl":null,"previousYear":2025,"items":[]}"""
+                else -> 404 to "{}"
+            }
+        }) { a, paths ->
+            a.start()
+            a.state.first { it.year != null }
+            val query = AssemblyQuery.Members(partyId = "other")
+            a.load(query)
+            assertEquals("page+2", a.finished(query).data!!.nextCursor)
+            a.loadMore(query)
+            val failed = a.finished(query)
+            assertEquals("INVALID_RESPONSE", failed.failure?.code)
+            assertEquals(listOf("first"), (failed.data as AssemblyResult.Members).items.map { it.memberId })
+            a.retry(query)
+            val complete = a.finished(query).data as AssemblyResult.Members
+            assertEquals(complete.total, complete.items.size)
+            assertEquals(listOf("LINKED","UNLINKED"), complete.items.map { it.reportStatus })
+            assertNull(complete.nextCursor)
+            assertEquals(listOf("/assembly/years", roster, next, next), paths)
+
+            val selected = AssemblyQuery.Holdings(complete.items.last().memberId)
+            a.load(selected)
+            a.load(selected)
+            val detail = a.finished(selected).data as AssemblyResult.Holdings
+            assertEquals("UNLINKED", detail.member.reportStatus)
+            assertTrue(detail.items.isEmpty())
+            a.load(query)
+            assertEquals(listOf("/assembly/members/second/holdings?year=2026"), paths.filter { "/holdings?" in it })
+            assertEquals(1, paths.count { it == roster })
+        }
+    }
+
+    @Test fun nonzeroRosterTotalCannotBeShownAsEmptyWithoutAnotherPage() = serve({ path ->
+        if (path == "/assembly/years") 200 to years else 200 to """{$current,"items":[],"total":1,"nextCursor":null}"""
+    }) { a, _ ->
+        a.start()
+        a.state.first { it.year != null }
+        val query = AssemblyQuery.Members(partyId = "reform")
+        a.load(query)
+        val section = a.finished(query)
+        assertEquals("INVALID_RESPONSE", section.failure?.code)
+        assertNull(section.data)
+    }
+
     @Test fun officialPartyStocksAppendAtOriginalYearAndLastPageRemainsCached() {
         val official = current.replace("EXAMPLE","OFFICIAL")
         val samsung = """{"stockCode":"005930","stockName":"삼성전자","holderCount":2,"shares":1920,"previousShares":1680,"deltaShares":null}"""
