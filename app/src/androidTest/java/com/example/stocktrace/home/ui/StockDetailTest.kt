@@ -122,7 +122,9 @@ class StockDetailTest {
         }
         compose.onNodeWithText("시세 미제공").assertIsDisplayed()
         val list = compose.onNode(hasScrollAction())
-        list.performScrollToNode(hasText("예시 데이터", substring = true))
+        list.performScrollToNode(hasText("2026년 공개 · 기준일 2025-12-31"))
+        compose.onNodeWithText("예시 데이터", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("공식 자료", substring = true).assertDoesNotExist()
         compose.onNodeWithText("확인된 자료 기준 · 일부 자료 미확인").assertExists()
         list.performScrollToNode(hasText("의원 목록 보기"))
         compose.onNodeWithText("의원 목록 보기").performClick()

@@ -4,6 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AssemblyDisplayTest {
+    @Test fun declarationBadgeIsVisibleOnlyForOfficialData() {
+        assertEquals(null, assemblyModeBadge("EXAMPLE"))
+        assertEquals(null, assemblyModeBadge(null))
+        assertEquals("공식 자료", assemblyModeBadge("OFFICIAL"))
+    }
+
     @Test fun officialPartyMemberCountNamesItsAnnualDisclosurePopulation() {
         val year = AssemblyYear(2026, "2025-12-31", "OFFICIAL")
         assertEquals("당시 소속이 확인된 정기공개 신고자", year.partyMembersLabel)

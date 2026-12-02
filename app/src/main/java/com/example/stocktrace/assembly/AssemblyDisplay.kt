@@ -3,6 +3,8 @@ package com.example.stocktrace.assembly
 import com.example.stocktrace.home.ui.grouped
 import com.example.stocktrace.tracking.holdingChangeLabel
 
+internal fun assemblyModeBadge(mode: String?): String? = if (mode == "OFFICIAL") "공식 자료" else null
+
 internal val AssemblyYear.partyMembersLabel: String
     get() = if (dataMode == "OFFICIAL") "당시 소속이 확인된 정기공개 신고자" else "소속 의원"
 
