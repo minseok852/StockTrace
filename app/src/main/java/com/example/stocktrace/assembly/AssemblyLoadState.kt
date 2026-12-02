@@ -20,7 +20,7 @@ internal fun AssemblyLoadState(state: AssemblyState, query: AssemblyQuery, actio
         }
     } else if (section.failure != null) {
         Column(Modifier.fillMaxWidth().background(StockTraceColors.card, StockTraceShapes.card)
-            .padding(horizontal = 20.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            .padding(horizontal = 20.dp, vertical = 24.dp)) {
             val partyLookup = query is AssemblyQuery.Stocks && query.partyId != null
             val title = when {
                 state.year == null -> "공개 연도를 불러오지 못했어요"
@@ -30,10 +30,13 @@ internal fun AssemblyLoadState(state: AssemblyState, query: AssemblyQuery, actio
                 else -> "보유 자료를 불러오지 못했어요"
             }
             Text(title, style = StockTraceType.stateTitle)
+            Spacer(Modifier.height(8.dp))
             Text(if (partyLookup && state.year != null) "같은 연도와 정당으로 다시 조회할 수 있어요."
                 else "잠시 후 다시 시도해 주세요.", style = StockTraceType.stateBody, color = StockTraceColors.secondaryText)
+            Spacer(Modifier.height(19.dp))
             Button(onClick = { if (state.year == null) actions.retryYears() else actions.retry(query) },
-                modifier = Modifier.heightIn(min = StockTraceLayout.touchTarget)) { Text("다시 불러오기") }
+                modifier = Modifier.heightIn(min = StockTraceLayout.touchTarget),
+                contentPadding = PaddingValues(horizontal = 16.dp)) { Text("다시 불러오기") }
         }
     } else if (state.year == null && state.years.data?.isEmpty() == true) {
         Note("조회할 수 있는 공개 연도가 없어요.")
