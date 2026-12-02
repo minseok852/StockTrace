@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -38,31 +39,34 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
     val page = state.list.data
     val title = if (state.filter.isReport) state.filter.label + " 공시" else "거래 내역"
     val period = page?.period ?: state.summary.data?.period
+    // The prototype starts its brand 52dp from the display edge, including the status bar.
+    val statusBarHeight = with(LocalDensity.current) { WindowInsets.safeDrawing.getTop(this).toDp() }
+    val topPadding = (52.dp - statusBarHeight).coerceIn(0.dp, 16.dp)
     LazyColumn(Modifier.fillMaxSize(), state = listState,
         contentPadding = PaddingValues(start = StockTraceLayout.pageInset, end = StockTraceLayout.pageInset,
-            top = 16.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            top = topPadding, bottom = 20.dp)) {
         item(key = "header") {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("StockTrace", style = StockTraceType.actionLabel, color = StockTraceColors.selectedText)
                 Text("주식 추적", Modifier.semantics { heading() },
                     style = StockTraceType.brand.copy(fontSize = 30.sp, lineHeight = 43.sp))
             }
         }
         item(key = "target") {
-            Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TrackingOption("기업 임원·주요주주", true, Modifier.weight(1f), expand = true, action = null)
                 TrackingOption("국회의원", false, Modifier.weight(1f), expand = true, action = null)
             }
         }
         item(key = "basis") {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("공시 접수일", style = StockTraceType.stockName.copy(fontSize = 15.sp))
                 if (period != null) Caption("마지막 완결 ${state.days}일 · " + period.to.replace('-', '.') + " 기준")
             }
         }
         item(key = "period") {
-            Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 2.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(7, 30, 90).forEach { days ->
                     TrackingOption("${days}일", state.days == days, Modifier.weight(1f), expand = true) { selectDays(days) }
                 }
@@ -72,7 +76,7 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
             HoldingSummary(state.summary, state.filter, selectFilter) { retry(TrackingArea.SUMMARY) }
         }
         item(key = "types") {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(Modifier.padding(top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("거래 유형", style = StockTraceType.actionLabel)
                 FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -84,7 +88,7 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
             }
         }
         item(key = "list-title") {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, Modifier.align(Alignment.CenterVertically).semantics { heading() }, style = StockTraceType.sectionTitle)
                 if (period != null) Caption(trackingPeriod(period.from, period.to), Modifier.align(Alignment.CenterVertically))
@@ -95,7 +99,10 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
                 Text(if (state.filter.isReport) "이 기간에 해당하는 공시가 없어요." else "이 기간에 해당하는 거래가 없어요.",
                     style = StockTraceType.stateBody)
             }
-            items(page.items, key = { it.listKey }) { row -> TrackingCard(row, open) }
+            items(page.items, key = { it.listKey }) { row ->
+                TrackingCard(row, open)
+                Spacer(Modifier.height(16.dp))
+            }
         }
         item(key = "list-status") {
             when {
@@ -147,11 +154,12 @@ private fun TrackingOption(label: String, selected: Boolean, modifier: Modifier 
 private fun HoldingSummary(section: HomeSection<TrackingSummary>, selected: TrackingFilter,
                            select: (TrackingFilter) -> Unit, retry: () -> Unit) {
     val data = section.data
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
             Text("보유량 변화", Modifier.weight(1f), style = StockTraceType.stockName)
-            if (data != null) TextButton(onClick = { select(TrackingFilter.ALL) }, contentPadding = PaddingValues(0.dp)) {
+            if (data != null) TextButton(onClick = { select(TrackingFilter.ALL) },
+                modifier = Modifier.heightIn(min = StockTraceLayout.touchTarget), contentPadding = PaddingValues(0.dp)) {
                 Text("전체 ${data.total.grouped()}건 보기", style = StockTraceType.optionLabel.copy(fontSize = 13.sp),
                     color = StockTraceColors.selectedText)
             }
