@@ -5,6 +5,7 @@ import com.example.stocktrace.home.data.StatusException
 import com.example.stocktrace.home.data.disclosureRow
 import com.example.stocktrace.home.state.TradeSide
 import com.example.stocktrace.api.*
+import com.google.gson.JsonObject
 import java.net.URLEncoder
 
 internal class StockDetailRepository(private val api: AccountStocks) {
@@ -26,14 +27,7 @@ internal class StockDetailRepository(private val api: AccountStocks) {
     suspend fun disclosures(code: String, cursor: String?): DetailPage<IssuerDisclosure> {
         val response = api.request("/disclosures?stockCode=$code" + paging(cursor))
         // Server selects the issuer. A preferred share may legitimately return a common-share filing.
-        val items = response.rows().map { row ->
-            val preview = row.getAsJsonArray("tradePreview").map {
-                val trade = it.asJsonObject
-                TradePreview(trade.get("rowNo").asInt, trade.text("reason"), trade.text("changedOn"),
-                    trade.long("deltaShares"), trade.number("unitPriceKrw"))
-            }
-            IssuerDisclosure(disclosureRow(row), preview, row.int("tradeRowCount"))
-        }
+        val items = response.rows().map(::issuerDisclosure)
         return DetailPage(items, response.text("nextCursor"), response.getAsJsonObject("counts").get("total").asInt)
     }
 
@@ -56,9 +50,7 @@ internal class StockDetailRepository(private val api: AccountStocks) {
         val response = api.request("/disclosures/$receiptNo")
         require(response.required("receiptNo") == receiptNo)
         val rows = response.optional("transactions")?.asJsonArray?.map {
-            val row = it.asJsonObject
-            ReceiptTrade(requireNotNull(row.int("rowNo")), row.text("changedOn"), row.text("securityType"),
-                row.text("reason"), row.long("deltaShares"), row.number("unitPriceKrw"))
+            receiptTrade(it.asJsonObject)
         }
         return ReceiptTransactions(receiptNo, rows)
     }
@@ -91,3 +83,15 @@ internal class StockDetailRepository(private val api: AccountStocks) {
 
     private fun paging(cursor: String?) = "&limit=20" + (cursor?.let { "&cursor=" + URLEncoder.encode(it, "UTF-8") } ?: "")
 }
+
+internal fun issuerDisclosure(row: JsonObject): IssuerDisclosure {
+    val preview = row.getAsJsonArray("tradePreview").map {
+        val trade = it.asJsonObject
+        TradePreview(trade.get("rowNo").asInt, trade.text("reason"), trade.text("changedOn"),
+            trade.long("deltaShares"), trade.number("unitPriceKrw"))
+    }
+    return IssuerDisclosure(disclosureRow(row), preview, row.int("tradeRowCount"))
+}
+
+internal fun receiptTrade(row: JsonObject) = ReceiptTrade(requireNotNull(row.int("rowNo")), row.text("changedOn"),
+    row.text("securityType"), row.text("reason"), row.long("deltaShares"), row.number("unitPriceKrw"))

@@ -57,7 +57,8 @@ class InsiderRoutesTest {
         try {
             val client = HttpClient.newHttpClient()
             block { suffix, expected ->
-                val url = "http://127.0.0.1:${server.address.port}/api/v1/insider-trades$suffix"
+                val route = if (suffix.startsWith("/disclosures")) suffix else "/insider-trades$suffix"
+                val url = "http://127.0.0.1:${server.address.port}/api/v1$route"
                 val response = client.send(HttpRequest.newBuilder(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.ofString())
                 assertEquals(response.body(), expected, response.statusCode())
                 JsonParser.parseString(response.body()).asJsonObject
@@ -123,6 +124,58 @@ class InsiderRoutesTest {
     @Test fun incompleteArchiveDoesNotInventAThirtyDayWindow() {
         Files.writeString(dir.resolve("disclosures.json"),Gson().toJson(DisclosureSnapshot(date,date,emptyList())))
         checkApi { get -> get("/rankings?period=LATEST_COMPLETE",503) }
+    }
+
+    @Test fun trackingFindsCompletePeriodAcrossAllIssuersAndPinsBothKindsOfPages() {
+        val first = item("20261120000001", "2026-11-20").copy(holdingDeltaShares = 100)
+        val second = item("20261121000001", "2026-11-21").copy(holdingDeltaShares = -9)
+        val missing = item("20261124000009", "2026-11-24", "000001")
+        Files.writeString(dir.resolve("disclosures.json"), Gson().toJson(DisclosureSnapshot("2026-10-01", date,
+            listOf(first, second, missing))))
+        archive(first)
+        archive(second)
+        checkApi(catalogConnected = false) { get ->
+            for (days in listOf(7,30)) {
+                val args = "days=$days&period=LATEST_COMPLETE&limit=1"
+                val reports = get("/disclosures?$args",200)
+                val end = "2026-11-23"
+                val window = reports.getAsJsonObject("period")
+                assertEquals(end, window["to"].asString)
+                assertEquals(java.time.LocalDate.parse(end).minusDays(days - 1L).toString(), window["from"].asString)
+                assertEquals(2,reports.getAsJsonObject("counts")["total"].asInt)
+                val cursor = reports["nextCursor"].asString
+                assertEquals(first.receiptNo,get("/disclosures?$args&cursor=$cursor",200)["items"].asJsonArray.single().asJsonObject["receiptNo"].asString)
+                get("/disclosures?days=$days&to=$end&limit=1&cursor=$cursor",400)
+                val buys = get("?$args&stockCode=261200&tradeType=BUY",200)
+                assertEquals(window,buys["period"])
+                val next = get("?$args&stockCode=261200&tradeType=BUY&cursor=" + buys["nextCursor"].asString,200)
+                assertEquals(window,next["period"])
+                assertEquals(3,next["items"].asJsonArray.single().asJsonObject["rowNo"].asInt)
+                val filtered = get("/disclosures?days=$days&direction=DECREASE&to=$end",200)
+                assertEquals(window,filtered["period"])
+                assertEquals(second.receiptNo,filtered["items"].asJsonArray.single().asJsonObject["receiptNo"].asString)
+            }
+            for (prefix in listOf("?", "/disclosures?")) {
+                get(prefix + "days=90&period=LATEST_COMPLETE",503)
+                get(prefix + "days=7&period=LATEST_COMPLETE&to=$date",400)
+                get(prefix + "days=7&period=UNKNOWN",400)
+            }
+            get("/disclosures?to=$date",400)
+            get("/disclosures?days=7&to=2026-02-30",400)
+            get("/disclosures?days=7&to=2099-01-01",400)
+            assertEquals(0,get("/disclosures?days=7&to=2026-10-20",200).getAsJsonObject("counts")["total"].asInt)
+        }
+    }
+
+    @Test fun coverageIncludesVerifiedDaysWithNoFilings() {
+        Files.writeString(dir.resolve("disclosures.json"), Gson().toJson(DisclosureSnapshot("2026-11-19",date,emptyList())))
+        checkApi(catalogConnected = false) { get ->
+            val counts = get("/disclosures?days=7&period=LATEST_COMPLETE",200)
+            assertEquals(date,counts.getAsJsonObject("period")["to"].asString)
+            assertEquals(0,counts.getAsJsonObject("counts")["total"].asInt)
+            assertEquals(0,get("?days=7&period=LATEST_COMPLETE",200)["items"].asJsonArray.size())
+            get("/disclosures?days=30&period=LATEST_COMPLETE",503)
+        }
     }
 
     @Test fun countsPeopleAcrossFilingsAndRanksTiesByCodeWithinInclusivePeriod() {

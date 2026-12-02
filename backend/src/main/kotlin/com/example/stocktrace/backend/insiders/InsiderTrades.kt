@@ -41,7 +41,7 @@ private data class Query(val ranking: Boolean, val days: Int, val type: String, 
 
 private fun query(ranking: Boolean, params: Map<String,String>, today: LocalDate): Query {
     val allowed = if (ranking) setOf("side","limit","to","cursor","period")
-        else setOf("days","tradeType","stockCode","scope","limit","to","cursor")
+        else setOf("days","tradeType","stockCode","scope","limit","to","cursor","period")
     require(params.keys.all { it in allowed })
     val days = params["days"] ?: "30"
     require(days in setOf("7","30","90"))
@@ -76,6 +76,7 @@ private fun <K,V> cache(capacity: Int) = object : LinkedHashMap<K,V>(16,0.75f,tr
 internal class InsiderTrades(private val snapshot: DisclosureSnapshot?, private val repository: DartArchiveRepository,
     private val stocks: StockStore) {
     private val documents = ConcurrentHashMap<String,List<TradeRow>>()
+    private val latestEnds = cache<Pair<Int, LocalDate>, Lazy<LocalDate>>(16)
     private data class SelectionKey(val query: Query, val to: LocalDate, val catalogVersion: String?)
     private val selections = cache<SelectionKey,Lazy<Selection>>(64)
     private val cursors = cache<String,Cursor>(512)
@@ -112,23 +113,43 @@ internal class InsiderTrades(private val snapshot: DisclosureSnapshot?, private 
         val key = SelectionKey(filter, to, catalog?.version)
         return synchronized(selections) {
             selections.getOrPut(key) { lazy {
-                if (filter.latestComplete) latestCompleteSelection(filter, to, catalog)
-                else select(filter, to, catalog)
+                val end = if (filter.latestComplete) latestCompleteEnd(filter.days, to) else to
+                select(filter, end, catalog)
             } }
         }.value
     }
 
-    private fun latestCompleteSelection(filter: Query, today: LocalDate, catalog: StockCatalog?): Selection {
+    fun latestCompleteEnd(days: Int, today: LocalDate): LocalDate {
+        return synchronized(latestEnds) {
+            latestEnds.getOrPut(days to today) { lazy { findCompleteEnd(days, today) } }
+        }.value
+    }
+
+    private fun originalRows(item: DisclosureItem): List<TradeRow> = documents.computeIfAbsent(item.receiptNo) {
+        val detail = try { repository.find(item.receiptNo) }
+            catch (_: InvalidDartArchive) { null }
+            catch (_: java.io.IOException) { throw CoverageUnavailable() }
+            ?: throw CoverageUnavailable(LocalDate.parse(item.filedOn))
+        rows(item,detail)
+    }
+
+    private fun findCompleteEnd(days: Int, today: LocalDate): LocalDate {
         val data = snapshot ?: throw CoverageUnavailable()
         var end = minOf(today, LocalDate.parse(data.to))
-        while (true) {
+        val start = LocalDate.parse(data.from)
+        while (end.minusDays(days - 1L) >= start) {
+            val from = end.minusDays(days - 1L).toString()
+            val through = end.toString()
             try {
-                return select(filter, end, catalog)
+                // Verify every effective filing before applying a side, issuer or other display filter.
+                data.items.forEach { if (it.filedOn in from..through) originalRows(it) }
+                return end
             } catch (failure: CoverageUnavailable) {
                 // All intervening windows would include this same unverified filing.
                 end = failure.incompleteFilingDate?.minusDays(1) ?: throw failure
             }
         }
+        throw CoverageUnavailable()
     }
 
     private fun select(filter: Query, to: LocalDate, catalog: StockCatalog?): Selection {
@@ -138,13 +159,7 @@ internal class InsiderTrades(private val snapshot: DisclosureSnapshot?, private 
         val selected = data.items.asSequence()
             .filter { it.filedOn in period.from..period.to && (filter.code == null || it.stockCode == filter.code) }
             .sortedWith(compareByDescending<DisclosureItem> { it.filedOn }.thenByDescending { it.receiptNo })
-            .flatMap { item -> documents.computeIfAbsent(item.receiptNo) {
-                val detail = try { repository.find(item.receiptNo) }
-                    catch (_: InvalidDartArchive) { null }
-                    catch (_: java.io.IOException) { throw CoverageUnavailable() }
-                    ?: throw CoverageUnavailable(LocalDate.parse(item.filedOn))
-                rows(item,detail)
-            } }
+            .flatMap { originalRows(it) }
             .filter { (filter.code == null || it.stockCode == filter.code) &&
                 (filter.type == "ALL" || it.tradeType == filter.type) && (!filter.executives || it.executiveKey != null) }
             .toList()
