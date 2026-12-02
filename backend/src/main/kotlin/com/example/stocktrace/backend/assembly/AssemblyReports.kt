@@ -10,7 +10,7 @@ internal typealias Fields = Map<String, Any?>
 internal data class Position(val code: String?, val name: String, val owner: String, val relationship: String) {
     val identity get() = code?.let { Triple(it, owner, relationship) }
 }
-internal data class Holding(val position: Position, val quantity: Long?)
+internal data class Holding(val position: Position, val quantity: Long?, val quantityExact: String? = null)
 internal data class Member(val id: String, val name: String, val party: String?, val holdings: List<Holding>?,
                           val url: String? = null, val declarationSourceUrl: String? = null) {
     val status get() = if (holdings == null) "UNLINKED" else "LINKED"
@@ -19,7 +19,10 @@ internal data class Member(val id: String, val name: String, val party: String?,
     fun positions(): List<Holding> {
         val (identified, unresolved) = holdings.orEmpty().partition { it.position.identity != null }
         return identified.groupBy { it.position.identity }.values.map { rows ->
-            rows.first().copy(quantity = if (rows.any { it.quantity == null }) null else rows.sumOf { it.quantity!! })
+            val whole = if (rows.all { it.quantity != null }) rows.sumOf { it.quantity!! } else null
+            val exact = if (rows.any { it.quantityExact != null } && rows.all { it.quantity != null || it.quantityExact != null })
+                rows.sumOf { it.quantityExact?.toBigDecimal() ?: it.quantity!!.toBigDecimal() }.toPlainString() else null
+            rows.first().copy(quantity = whole, quantityExact = exact)
         } + unresolved
     }
     fun self(code: String) = holdings.orEmpty().filter { it.position.code == code && it.position.relationship == "SELF" }
@@ -123,7 +126,7 @@ internal class AssemblyReports(val years: List<AnnualReport>, val stocks: Map<St
             }
             mapOf("stockCode" to key.code, "stockName" to key.name, "relationship" to key.relationship,
                 "previousShares" to before, "shares" to current, "deltaShares" to delta, "comparisonStatus" to status,
-                "reportPresence" to presence)
+                "reportPresence" to presence, "sharesExact" to latest?.quantityExact)
         }
         return member.fields() + mapOf("previousYear" to prior?.year, "sourceUrl" to member.url,
             "declarationSourceUrl" to member.declarationSourceUrl, "items" to items)

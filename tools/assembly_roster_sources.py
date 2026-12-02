@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from assembly_snapshot import OFFICES, PDF_HASHES, SOURCE, YEARS, member_header
+from assembly_snapshot import OFFICES, PDF_HASHES, RELATIONS, SOURCE, YEARS, member_header, position_fields, read_pdf
 
 VERIFIED_HOLDINGS_SHA256 = "e21b0b044d6254b53db61af06983ded7da5e71651eba8b0782e540a09afcfe77"
 
@@ -17,12 +17,15 @@ def read_csv(path):
         return list(csv.DictReader(stream))
 
 
-def pdf_pages(path, year):
+def verified_declarations(path, year, include_holdings):
     import pymupdf
 
     raw = path.read_bytes()
     if hashlib.sha256(raw).hexdigest() != PDF_HASHES[year]:
         raise ValueError(f"{year}: unexpected edition hash")
+    if include_holdings:
+        declarations = read_pdf(raw, YEARS[year][1])
+        return {name: entry.page for name, entry in declarations.items()}, declarations
     starts = {}
     with pymupdf.open(stream=raw, filetype="pdf") as pdf:
         for page_number, page in enumerate(pdf, 1):
@@ -34,7 +37,7 @@ def pdf_pages(path, year):
                 starts[name] = page_number
     if len(starts) != YEARS[year][1]:
         raise ValueError(f"{year}: incomplete PDF roster")
-    return starts
+    return starts, {}
 
 
 def roster_members(year, rows, identities, pages):
@@ -75,6 +78,23 @@ def attach_verified_holdings(roster, edition):
     return dict(roster, members=members)
 
 
+def attach_pdf_fractions(member, year, declaration, owners):
+    if member["holdings"] is None:
+        return
+    if declaration.errors:
+        raise ValueError("unresolved official table")
+    source_rows = [(relation, fields) for relation, cells in declaration.rows.items()
+                   for fields in position_fields(cells)]
+    for row, (relation, (name, whole, fraction)) in zip(member["holdings"], source_rows, strict=True):
+        position = row["position"]
+        role = RELATIONS[relation]
+        owner = "self" if role == "SELF" else owners.get((str(year), member["name"], relation), f"{year}/{relation}")
+        if (name, whole, role, owner) != (position["name"], row["quantity"], position["relationship"], position["owner"]):
+            raise ValueError("holding and PDF stock or owner disagree")
+        if fraction is not None:
+            row["quantityExact"] = fraction
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for flag in ("evidence", "editions", "catalog", "output"):
@@ -84,6 +104,7 @@ def main():
     catalog = json.loads(args.catalog.read_text(encoding="utf-8-sig"))
     stocks = {stock["stockCode"]: stock["stockName"] for stock in catalog["listings"]}
     editions = {}
+    owners = {}
     if args.verified_holdings:
         raw = args.verified_holdings.read_bytes()
         if hashlib.sha256(raw).hexdigest() != VERIFIED_HOLDINGS_SHA256:
@@ -93,13 +114,20 @@ def main():
         if len(editions) != len(snapshot["years"]) or set(editions) != set(YEARS):
             raise ValueError("wrong holdings editions")
         stocks.update(snapshot["stocks"])
+        owners = {(r["year"], r["memberName"], r["relation"]): r["ownerId"]
+                  for r in read_csv(args.editions / "owners.csv")}
     years = []
     for year in YEARS:
+        pages, declarations = verified_declarations(args.editions / f"{year}.pdf", year, bool(editions))
         members = roster_members(year, read_csv(args.evidence / f"audit-{year}.csv"),
                                  read_csv(args.evidence / f"identities-{year}.csv"),
-                                 pdf_pages(args.editions / f"{year}.pdf", year))
+                                 pages)
         roster = dict(year=year, referenceDate=f"{year-1}-12-31", mode="OFFICIAL", members=members)
-        years.append(attach_verified_holdings(roster, editions[year]) if editions else roster)
+        if editions:
+            roster = attach_verified_holdings(roster, editions[year])
+            for member in roster["members"]:
+                attach_pdf_fractions(member, year, declarations[member["name"]], owners)
+        years.append(roster)
     data = json.dumps(dict(stocks=stocks, years=years), ensure_ascii=False).encode("utf-8")
     if args.output.exists() and args.output.read_bytes() == data:
         return

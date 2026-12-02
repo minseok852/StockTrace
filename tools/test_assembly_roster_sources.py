@@ -1,7 +1,7 @@
 import unittest
 
-from assembly_roster_sources import roster_members, attach_verified_holdings
-from assembly_snapshot import SOURCE
+from assembly_roster_sources import roster_members, attach_verified_holdings, attach_pdf_fractions
+from assembly_snapshot import SOURCE, Declaration
 
 
 class RosterSourcesTest(unittest.TestCase):
@@ -18,6 +18,18 @@ class RosterSourcesTest(unittest.TestCase):
     def test_verified_source_only(self):
         self.assertEqual(self.members([self.row]), [dict(id="test", name="가상", party="other",
             holdings=None, url=None, declarationSourceUrl=self.url)])
+
+    def test_exact_pdf_quantity_requires_matching_stock_owner_and_current_row(self):
+        declaration = Declaration("국회의원", 17)
+        declaration.rows["배우자"] = ["표본 10.709951주(1주 증가)"]
+        row = dict(position=dict(name="표본", owner="2026/배우자", relationship="SPOUSE"), quantity=None)
+        member = dict(name="가상", holdings=[row])
+        attach_pdf_fractions(member, 2026, declaration, {})
+        self.assertEqual("10.709951", row["quantityExact"])
+        for change in (dict(name="유사"), dict(owner="self"), dict(relationship="FAMILY")):
+            wrong = dict(member, holdings=[dict(row, position=dict(row["position"], **change))])
+            with self.assertRaises(ValueError):
+                attach_pdf_fractions(wrong, 2026, declaration, {})
 
     def test_holdings_are_joined_by_release_and_id_only_with_matching_evidence(self):
         roster = dict(year=2026, mode="OFFICIAL", referenceDate="2025-12-31", members=self.members([self.row]))

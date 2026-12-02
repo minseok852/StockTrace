@@ -111,7 +111,9 @@ private fun decodeMember(row: JsonObject, codes: Set<String>, mode: String, year
             require(q.isJsonPrimitive && q.asJsonPrimitive.isNumber)
             q.toString().toLong().also { amount -> require(amount >= 0) }
         }
-        Holding(Position(code, position.field("name").text(), position.field("owner").text(), relationship), qty)
+        val exact = entry.get("quantityExact")?.takeUnless { it.isJsonNull }?.text()
+        require(exact == null || (qty == null && exact.matches(Regex("(0|[1-9][0-9]*)\\.[0-9]+"))))
+        Holding(Position(code, position.field("name").text(), position.field("owner").text(), relationship), qty, exact)
     }
     val url = row.optionalText("url")
     if (mode == "OFFICIAL" && holdings != null) {
