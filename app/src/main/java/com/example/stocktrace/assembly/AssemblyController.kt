@@ -72,6 +72,17 @@ private class AssemblyController(private val api: AssemblyRepository, private va
         if (!section.loading && section.failure == null) section.data?.nextCursor?.let { read(query, it) }
     }
 
+    override fun clearMemberSearch() {
+        val searches = state.value.sections.keys.filterIsInstance<AssemblyQuery.Members>().filter {
+            it.q.isNotBlank() && it.partyId == null && it.stockCode == null && it.reportStatus == null
+        }
+        searches.forEach { query ->
+            requests.remove(query)?.cancel()
+            failedCursors.remove(query)
+        }
+        mutable.value = state.value.copy(sections = state.value.sections - searches.toSet())
+    }
+
     override fun retry(query: AssemblyQuery) {
         val section = state.value.sections[query] ?: return
         val failure = section.failure ?: return

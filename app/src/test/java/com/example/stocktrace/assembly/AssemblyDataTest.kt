@@ -338,6 +338,47 @@ class AssemblyDataTest {
         }
     }
 
+    @Test fun clearingANameSearchDiscardsLateResultsAndKeepsPartyRosters() {
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val matching = """{"memberId":"first","name":"동명","reportStatus":"UNLINKED"},
+            {"memberId":"second","name":"동명","partyId":"other","partyName":"그 외","reportStatus":"LINKED"}"""
+        serve({ path ->
+            when {
+                path == "/assembly/years" -> 200 to years
+                path.contains("q=slow") -> {
+                    started.complete(Unit)
+                    release.await(4, TimeUnit.SECONDS)
+                    200 to """{$current,"total":0,"items":[]}"""
+                }
+                path == "/assembly/members?year=2026&q=new&limit=20" ->
+                    200 to """{$current,"total":2,"items":[$matching]}"""
+                path.contains("partyId=other") -> 200 to """{$current,"total":0,"items":[]}"""
+                else -> 400 to "{}"
+            }
+        }) { actions, _ ->
+            actions.start()
+            actions.state.first { it.year != null }
+            val roster = AssemblyQuery.Members(partyId = "other")
+            val slow = AssemblyQuery.Members(q = "slow")
+            val newer = AssemblyQuery.Members(q = "new")
+            try {
+                actions.load(roster)
+                actions.finished(roster)
+                actions.load(slow)
+                started.await()
+                actions.clearMemberSearch()
+                actions.load(newer)
+                val members = actions.finished(newer).data as AssemblyResult.Members
+                assertEquals(listOf("first", "second"), members.items.map { it.memberId })
+                assertNull(members.items.first().partyId)
+                release.countDown()
+                actions.clearMemberSearch()
+                assertEquals(setOf(roster), actions.state.value.sections.keys)
+            } finally { release.countDown() }
+        }
+    }
+
     @Test fun oldYearCannotPopulateNewSelectionAndWrongMetadataIsAnError() {
         val started = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)

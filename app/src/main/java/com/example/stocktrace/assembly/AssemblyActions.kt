@@ -47,6 +47,7 @@ internal interface AssemblyActions {
     fun selectYear(year: Int)
     fun retryYears()
     fun load(query: AssemblyQuery)
+    fun clearMemberSearch()
     fun retry(query: AssemblyQuery)
     fun loadMore(query: AssemblyQuery)
 }

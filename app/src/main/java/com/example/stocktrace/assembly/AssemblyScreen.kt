@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -32,7 +31,7 @@ import com.example.stocktrace.ui.design.*
 import java.io.Serializable
 
 private enum class HoldingView(val title: String) {
-    PARTY("정당별 보유 종목"), STOCK("종목별 보유 정당"), ROSTER("소속 의원"), MEMBER("재산 신고")
+    PARTY("정당별 보유 종목"), STOCK("종목별 보유 정당"), ROSTER("소속 의원"), MEMBER("재산 신고"), SEARCH("의원 이름 검색")
 }
 private data class HoldingPage(val view: HoldingView, val id: String, val name: String) : Serializable
 
@@ -52,6 +51,7 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
             HoldingView.STOCK -> AssemblyQuery.StockParties(page.id)
             HoldingView.ROSTER -> AssemblyQuery.Members(partyId = page.id)
             HoldingView.MEMBER -> AssemblyQuery.Holdings(page.id)
+            HoldingView.SEARCH -> null
             null -> if (byStock) AssemblyQuery.Stocks() else AssemblyQuery.Parties
         }
         // The example "other" party has two declaration shortcuts in the prototype.
@@ -59,7 +59,7 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
         val previewRoster = if (page?.view == HoldingView.PARTY && page.id == "other" && year?.dataMode == "EXAMPLE")
             AssemblyQuery.Members(partyId = page.id) else null
         LaunchedEffect(year, query) {
-            if (year != null) {
+            if (year != null && query != null) {
                 actions.load(query)
                 if (page?.view == HoldingView.PARTY) actions.load(AssemblyQuery.Parties)
                 if (previewRoster != null) actions.load(previewRoster)
@@ -67,6 +67,7 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
         }
         val screenKey = page?.let { "${path.size}-${it.view}-${it.id}" } ?: "root-$byStock"
         val back = {
+            if (page?.view == HoldingView.SEARCH) actions.clearMemberSearch()
             scrollPages.removeState(screenKey)
             path = ArrayList(path.dropLast(1))
         }
@@ -80,6 +81,11 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
             open(HoldingPage(HoldingView.MEMBER, member.memberId, member.name))
         }
         scrollPages.SaveableStateProvider(screenKey) {
+            if (page?.view == HoldingView.SEARCH && year != null) {
+                AssemblyMemberSearch(year, state, actions, openMember) { AssemblyBackHeader(page.view.title, back) }
+                return@SaveableStateProvider
+            }
+            if (query == null) return@SaveableStateProvider
             if (page?.view == HoldingView.MEMBER && year != null) {
                 MemberDeclarationScreen(year, result as? AssemblyResult.Holdings,
                     header = { AssemblyBackHeader(page.view.title, back) },
@@ -114,8 +120,10 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                     if (year != null) {
                         item { Note("재산공개 기준일  " + year.referenceDate.replace('-', '.')) }
                         item {
-                            Row(Modifier.fillMaxWidth().semantics { disabled() }
-                                .background(StockTraceColors.card, StockTraceShapes.pill)
+                            Row(Modifier.fillMaxWidth().clip(StockTraceShapes.pill).background(StockTraceColors.card)
+                                .testTag("assembly-search-open").clickable(role = Role.Button) {
+                                    open(HoldingPage(HoldingView.SEARCH, "", ""))
+                                }
                                 .heightIn(min = StockTraceLayout.searchHeight).padding(horizontal = 16.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Icon(painterResource(R.drawable.stock_search), null, Modifier.size(20.dp), StockTraceColors.secondaryText)
@@ -244,7 +252,7 @@ private fun AssemblyBackHeader(title: String, back: () -> Unit) {
 }
 
 @Composable
-private fun ModeLabel(label: String) {
+internal fun ModeLabel(label: String) {
     Text(label,
         Modifier.background(StockTraceColors.selectedBackground, StockTraceShapes.badge)
             .padding(horizontal = 8.dp, vertical = 3.dp),
