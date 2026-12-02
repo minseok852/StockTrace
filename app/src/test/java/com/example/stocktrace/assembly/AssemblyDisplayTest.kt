@@ -4,6 +4,21 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AssemblyDisplayTest {
+    @Test fun sourceCaptionUsesOnlyThePdfPageSuppliedInTheDownloadLink() {
+        val pdf = "https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=187346&fileNum=3"
+        val entry = "https://www.assembly.go.kr/portal/cnts/cntsCont/dataA.do?cntsDivCd=NAMGZN&pdfClsCd=CPR&pdfId=379837"
+        assertEquals(pdf, verifiedDeclarationSource("OFFICIAL", "LINKED", pdf))
+        assertEquals(entry, verifiedDeclarationSource("OFFICIAL", "LINKED", entry))
+        assertEquals(17, gazettePdfPage("$pdf#page=17"))
+        listOf(pdf, "$pdf#page=0", "$pdf#section=17", "$entry#page=17").forEach {
+            assertEquals(null, gazettePdfPage(it))
+        }
+        listOf(pdf.replace("https://", "http://"), pdf.replace("lnp.nanet.go.kr", "lnp.nanet.go.kr.example.org"),
+            pdf.replace("lnp.nanet.go.kr", "other@lnp.nanet.go.kr"), pdf.replace("fileNum=3", "fileNum=")).forEach {
+            assertEquals(null, verifiedDeclarationSource("OFFICIAL", "LINKED", it))
+        }
+    }
+
     @Test fun declarationKeepsUnknownCurrentAndKnownPreviousWithoutInventingChanges() {
         val unknown = DeclaredHolding(null, "종목", "SELF", 320, null, null, "UNKNOWN")
         assertEquals("수량 미확인", unknown.amountLabel())

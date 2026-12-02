@@ -1,8 +1,5 @@
 package com.example.stocktrace.tracking
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,11 +11,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -38,8 +33,6 @@ internal fun TrackingDisclosureRoute(receipt: String, rowNo: Int?, actions: Trac
                                      openCorrection: (String) -> Unit) {
     var attempt by remember(receipt) { mutableIntStateOf(0) }
     var section by remember(receipt) { mutableStateOf(HomeSection<TrackingDisclosure>(loading = true)) }
-    var linkError by remember(receipt) { mutableStateOf(false) }
-    val context = LocalContext.current
     LaunchedEffect(receipt, attempt) {
         section = HomeSection(loading = true)
         section = try {
@@ -65,18 +58,7 @@ internal fun TrackingDisclosureRoute(receipt: String, rowNo: Int?, actions: Trac
                 if (url.isNullOrBlank()) {
                     DetailNote("공시 원문 주소 미제공")
                 } else {
-                    if (linkError) DetailNote("원문을 열 수 있는 앱을 확인해 주세요.")
-                    Button(onClick = {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            linkError = false
-                        } catch (_: ActivityNotFoundException) {
-                            linkError = true
-                        }
-                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
-                        Text("공시 원문 보기")
-                        Text("↗", Modifier.padding(start = 8.dp).clearAndSetSemantics { })
-                    }
+                    OriginalDocumentButton(url, "공시 원문 보기")
                 }
             }
         } else Column(Modifier.padding(StockTraceLayout.pageInset)) {

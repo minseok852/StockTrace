@@ -26,6 +26,16 @@ internal fun LazyListScope.memberDeclaration(year: AssemblyYear, result: Assembl
         item { Note("이 의원의 신고 자료가 연결되지 않았어요.") }
         return
     }
+    if (year.dataMode == "OFFICIAL") item("declaration-source") {
+        val url = result.sourceUrl
+        if (url == null) Note("원문 주소 미제공") else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("국회공보 공개목록", style = StockTraceType.stockName)
+                gazettePdfPage(url)?.let { Note("PDF ${it}쪽부터") }
+                OriginalDocumentButton(url, "원문 열기", Modifier.testTag("assembly-source-open"))
+            }
+        }
+    }
     val (personal, family) = result.items.partition { it.relationship == "SELF" }
     item { Text("본인 보유 · 직전 공개 대비", Modifier.semantics { heading() }, style = StockTraceType.sectionTitle) }
     if (personal.isEmpty()) item { Note("본인 명의로 기재된 보유 종목이 없어요.") }

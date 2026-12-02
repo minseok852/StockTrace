@@ -4,7 +4,6 @@ import com.example.stocktrace.account.AccountStocks
 import com.example.stocktrace.api.*
 import com.example.stocktrace.detail.partyHolding
 import com.google.gson.JsonObject
-import java.net.URI
 import java.net.URLEncoder
 
 internal class AssemblyRepository(private val api: AccountStocks) {
@@ -62,11 +61,7 @@ internal class AssemblyRepository(private val api: AccountStocks) {
             is AssemblyQuery.Holdings -> {
                 val member = member(body)
                 require(member.memberId == query.memberId)
-                val source = body.text("sourceUrl")?.let {
-                    val uri = URI(it)
-                    require(year.dataMode == "OFFICIAL" && uri.scheme in setOf("http", "https") && uri.host != null && uri.userInfo == null)
-                    it
-                }
+                val source = verifiedDeclarationSource(year.dataMode, member.reportStatus, body.text("sourceUrl"))
                 AssemblyResult.Holdings(member, body.int("previousYear"), source, rows.map {
                     DeclaredHolding(it.text("stockCode"), it.required("stockName"), it.required("relationship"),
                         it.long("previousShares"), it.long("shares"), it.long("deltaShares"), it.required("comparisonStatus"))
