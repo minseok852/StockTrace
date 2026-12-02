@@ -32,9 +32,10 @@ import com.example.stocktrace.ui.design.*
 import java.io.Serializable
 
 private enum class HoldingView(val title: String) {
-    PARTY("정당별 보유 종목"), STOCK("종목별 보유 정당"), MEMBER("재산 신고 비교")
+    PARTY("정당별 보유 종목"), STOCK("종목별 보유 정당"), ROSTER("소속 의원"), MEMBER("재산 신고 비교")
 }
-private data class HoldingPage(val view: HoldingView, val id: String, val name: String) : Serializable
+private data class HoldingPage(val view: HoldingView, val id: String, val name: String,
+                              val reportStatus: String? = null) : Serializable
 
 @Composable
 internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
@@ -50,13 +51,19 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
         val query = when (page?.view) {
             HoldingView.PARTY -> AssemblyQuery.Stocks(page.id)
             HoldingView.STOCK -> AssemblyQuery.StockParties(page.id)
+            HoldingView.ROSTER -> AssemblyQuery.Members(partyId = page.id)
             HoldingView.MEMBER -> AssemblyQuery.Holdings(page.id)
             null -> if (byStock) AssemblyQuery.Stocks() else AssemblyQuery.Parties
         }
+        // The example "other" party has two declaration shortcuts in the prototype.
+        // Reuse its roster page so the preview and the full list share a single request.
+        val previewRoster = if (page?.view == HoldingView.PARTY && page.id == "other" && year?.dataMode == "EXAMPLE")
+            AssemblyQuery.Members(partyId = page.id) else null
         LaunchedEffect(year, query) {
             if (year != null) {
                 actions.load(query)
                 if (page?.view == HoldingView.PARTY) actions.load(AssemblyQuery.Parties)
+                if (previewRoster != null) actions.load(previewRoster)
             }
         }
         val screenKey = page?.let { "${path.size}-${it.view}-${it.id}" } ?: "root-$byStock"
@@ -70,16 +77,19 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
         val party = (state.sections[AssemblyQuery.Parties]?.data as? AssemblyResult.Parties)
             ?.items?.find { it.partyId == page?.id }
         val open: (HoldingPage) -> Unit = { target -> if (target != path.lastOrNull()) path = ArrayList(path + target) }
+        val openMember: (AssemblyMember) -> Unit = { member ->
+            open(HoldingPage(HoldingView.MEMBER, member.memberId, member.name, member.reportStatus))
+        }
+        val unlinked = page?.view == HoldingView.MEMBER &&
+            ((result as? AssemblyResult.Holdings)?.member?.reportStatus ?: page.reportStatus) != "LINKED"
         scrollPages.SaveableStateProvider(screenKey) {
-            var membersExpanded by rememberSaveable { mutableStateOf(false) }
-            val membersQuery = if (page?.view == HoldingView.PARTY && membersExpanded)
-                AssemblyQuery.Members(partyId = page.id, reportStatus = "LINKED") else null
-            LaunchedEffect(year, membersQuery) {
-                if (year != null && membersQuery != null) actions.load(membersQuery)
-            }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = StockTraceLayout.pageInset,
                 end = StockTraceLayout.pageInset, top = trackingTopPadding(), bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(if (page == null) 8.dp else 16.dp)) {
+                verticalArrangement = Arrangement.spacedBy(when {
+                    page == null -> 8.dp
+                    page.view == HoldingView.ROSTER || unlinked -> 12.dp
+                    else -> 16.dp
+                })) {
                 if (page == null) {
                     item { TrackingHeading() }
                     item { TrackingTargets(true, corporate) }
@@ -122,31 +132,35 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = back) { Icon(painterResource(R.drawable.stock_back), "뒤로가기", Modifier.size(20.dp)) }
-                            Text(page.view.title,
+                            Text(if (unlinked) "의원 보유 내역" else page.view.title,
                                 Modifier.semantics { heading() }, style = StockTraceType.stockName)
                         }
                     }
                     if (badge != null) item { ModeLabel(badge) }
-                    if (page.view != HoldingView.MEMBER) item {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (page.view == HoldingView.PARTY) PartyLogo(page.id) else StockLogo(page.id, page.name)
-                            Text(page.name, style = StockTraceType.listPrice)
+                    if (page.view == HoldingView.ROSTER) {
+                        item { Text(page.name, style = StockTraceType.listPrice) }
+                        item { Note(year.rosterCaption()) }
+                        item {
+                            AssemblyRow("보유 종목 보기", tag = "assembly-roster-stocks") {
+                                open(HoldingPage(HoldingView.PARTY, page.id, page.name))
+                            }
                         }
+                        item { SectionTitle("소속 의원") }
                     }
-                    if (page.view != HoldingView.MEMBER) item { Note("${year.year}년 공개 · 기준일 " + year.referenceDate.replace('-', '.')) }
+                    if (page.view == HoldingView.PARTY || page.view == HoldingView.STOCK) {
+                        item {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (page.view == HoldingView.PARTY) PartyLogo(page.id) else StockLogo(page.id, page.name)
+                                Text(page.name, style = StockTraceType.listPrice)
+                            }
+                        }
+                        item { Note("${year.year}년 공개 · 기준일 " + year.referenceDate.replace('-', '.')) }
+                    }
                     if (page.view == HoldingView.PARTY) {
                         item {
-                            PartyMembersRow(year, party) { membersExpanded = !membersExpanded }
-                        }
-                        if (membersQuery != null) {
-                            val members = state.sections[membersQuery]?.data as? AssemblyResult.Members
-                            if (members != null && members.items.isEmpty()) item { Note("연결된 신고서가 없어요.") }
-                            items(members?.items.orEmpty(), key = { "member-" + it.memberId }) { member ->
-                                AssemblyRow(member.name, "재산 신고 보기", "assembly-member-${member.memberId}") {
-                                    open(HoldingPage(HoldingView.MEMBER, member.memberId, member.name))
-                                }
+                            PartyMembersRow(year, party) {
+                                open(HoldingPage(HoldingView.ROSTER, page.id, page.name))
                             }
-                            item { AssemblyLoadState(state, membersQuery, actions) }
                         }
                         if (result is AssemblyResult.Stocks && result.coverage == "COMPLETE" && result.items.isNotEmpty()
                             && party?.stockCount != null && party.stockCount > 0) item {
@@ -187,6 +201,19 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                                 { StockLogo(row.stockCode, row.stockName) }) { open(HoldingPage(HoldingView.STOCK, row.stockCode, row.stockName)) }
                         }
                         if (result.items.isNotEmpty() && page != null && !partial) item { Note("본인 보유 합계 · 소속 의원 변동도 합계에 반영돼요.") }
+                        if (previewRoster != null) {
+                            val members = state.sections[previewRoster]?.data as? AssemblyResult.Members
+                            items(members?.items.orEmpty().filter { it.reportStatus == "LINKED" }.take(2),
+                                key = { "direct-" + it.memberId }) { member ->
+                                AssemblyRow(member.name, member.reportLinkLabel(), "assembly-direct-${member.memberId}") { openMember(member) }
+                            }
+                        }
+                    }
+                    is AssemblyResult.Members -> {
+                        if (result.total == 0) item { Note("이 연도에 이 정당 소속으로 확인된 의원이 없어요.") }
+                        items(result.items, key = { "member-" + it.memberId }) { member ->
+                            AssemblyRow(member.name, member.reportLinkLabel(), "assembly-member-${member.memberId}") { openMember(member) }
+                        }
                     }
                     is AssemblyResult.StockParties -> {
                         if (result.coverage == "PARTIAL") item { Note("일부 보유 자료만 확인됐어요") }
@@ -253,7 +280,7 @@ internal fun PartyMembersRow(year: AssemblyYear, party: AssemblyParty?, toggle: 
 }
 
 @Composable
-private fun AssemblyRow(name: String, value: String, tag: String? = null, logo: (@Composable () -> Unit)? = null,
+private fun AssemblyRow(name: String, value: String? = null, tag: String? = null, logo: (@Composable () -> Unit)? = null,
                         open: (() -> Unit)? = null) {
     val interactive = if (open == null) Modifier.semantics(mergeDescendants = true) {}
         else Modifier.clickable(role = Role.Button, onClick = open)
@@ -268,7 +295,7 @@ private fun AssemblyRow(name: String, value: String, tag: String? = null, logo: 
             }
         }
         val metrics: @Composable () -> Unit = {
-            Text(value, style = StockTraceType.stateBody, color = StockTraceColors.secondaryText)
+            if (value != null) Text(value, style = StockTraceType.stateBody, color = StockTraceColors.secondaryText)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (available < 310.dp || LocalDensity.current.fontScale > 1.2f) {

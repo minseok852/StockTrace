@@ -18,14 +18,22 @@ import com.example.stocktrace.home.ui.StockLogo
 import com.example.stocktrace.ui.design.*
 
 internal fun LazyListScope.memberDeclaration(year: AssemblyYear, result: AssemblyResult.Holdings) {
+    if (result.member.reportStatus != "LINKED") {
+        item { Text(result.member.name, style = StockTraceType.listPrice) }
+        item {
+            val scope = if (year.dataMode == "EXAMPLE") "가상 의원 · ${year.year}년 공개 예시" else "${year.year}년 공개"
+            Text(listOfNotNull(result.member.partyName, scope).joinToString(" · "), style = StockTraceType.stateBody,
+                color = StockTraceColors.secondaryText)
+        }
+        item { Text("연결된 재산 신고가 없어요", Modifier.semantics { heading() }, style = StockTraceType.stateTitle) }
+        item { Text("보유 수량과 직전 공개 대비 변화는\n신고 자료를 확인한 뒤 표시해요.", style = StockTraceType.stateBody,
+            color = StockTraceColors.secondaryText) }
+        return
+    }
     item { Text("보유 주식 변화", Modifier.semantics { heading() }, style = StockTraceType.brand) }
     item { Note(listOfNotNull(result.member.name + " 의원", result.member.partyName).joinToString(" · ")) }
     item { Note("${year.year}년 공개 · 공개 기준일 " + year.referenceDate.replace('-', '.')) }
     item { HorizontalDivider(color = StockTraceColors.card) }
-    if (result.member.reportStatus != "LINKED") {
-        item { Note("이 의원의 신고 자료가 연결되지 않았어요.") }
-        return
-    }
     if (year.dataMode == "OFFICIAL") item("declaration-source") {
         val url = result.sourceUrl
         if (url == null) Note("원문 주소 미제공") else {
@@ -36,13 +44,21 @@ internal fun LazyListScope.memberDeclaration(year: AssemblyYear, result: Assembl
             }
         }
     }
-    val (personal, family) = result.items.partition { it.relationship == "SELF" }
-    item { Text("본인 보유 · 직전 공개 대비", Modifier.semantics { heading() }, style = StockTraceType.sectionTitle) }
-    if (personal.isEmpty()) item { Note("본인 명의로 기재된 보유 종목이 없어요.") }
-    items(personal) { DeclaredHoldingCard(it) }
+    val (previousOnly, currentOrUnknown) = result.items.partition { it.reportPresence == ReportPresence.PREVIOUS_ONLY }
+    val (personal, family) = currentOrUnknown.partition { it.relationship == "SELF" }
+    if (personal.isNotEmpty() || previousOnly.none { it.relationship == "SELF" }) {
+        item { Text("본인 보유 · 직전 공개 대비", Modifier.semantics { heading() }, style = StockTraceType.sectionTitle) }
+        if (personal.isEmpty()) item { Note("본인 명의로 기재된 보유 종목이 없어요.") }
+        items(personal) { DeclaredHoldingCard(it) }
+    }
     if (family.isNotEmpty()) {
         item { Text("배우자·가족 보유 신고", Modifier.semantics { heading() }, style = StockTraceType.sectionTitle) }
         items(family) { DeclaredHoldingCard(it) }
+    }
+    if (previousOnly.isNotEmpty()) {
+        item { Text("직전 공개에만 확인된 종목", Modifier.testTag("assembly-previous-only").semantics { heading() },
+            style = StockTraceType.sectionTitle) }
+        items(previousOnly) { DeclaredHoldingCard(it) }
     }
     item { Note("직전·이번 수량이 모두 확인된 행에만 증감을 표시해요.") }
 }

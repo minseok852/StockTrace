@@ -4,6 +4,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AssemblyDisplayTest {
+    @Test fun rosterCaptionIdentifiesTheYearAndWhoIsIncluded() {
+        val year = AssemblyYear(2026, "2025-12-31", "EXAMPLE")
+        assertEquals("2026년 공개 기준 · 가상 의원 명단", year.rosterCaption())
+        assertEquals("2025년 공개 기준 · 당시 소속이 확인된 정기공개 신고자",
+            year.copy(year = 2025, dataMode = "OFFICIAL").rosterCaption())
+    }
+
+    @Test fun rosterLabelsDistinguishConnectedAndUnconnectedDeclarations() {
+        val member = AssemblyMember("second", "둘째", "p", "정당", "UNLINKED")
+        assertEquals("신고 미연결", member.reportLinkLabel())
+        assertEquals("신고 보기", member.copy(reportStatus = "LINKED").reportLinkLabel())
+    }
+
     @Test fun declarationBadgeIsVisibleOnlyForOfficialData() {
         assertEquals(null, assemblyModeBadge("EXAMPLE"))
         assertEquals(null, assemblyModeBadge(null))
