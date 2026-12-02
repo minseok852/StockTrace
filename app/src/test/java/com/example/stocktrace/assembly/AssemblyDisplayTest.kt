@@ -4,6 +4,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AssemblyDisplayTest {
+    @Test fun rosterCaptionIdentifiesTheYearAndWhoIsIncluded() {
+        val year = AssemblyYear(2026, "2025-12-31", "EXAMPLE")
+        assertEquals("2026년 공개 기준 · 가상 의원 명단", year.rosterCaption())
+        assertEquals("2025년 공개 기준 · 당시 소속이 확인된 정기공개 신고자",
+            year.copy(year = 2025, dataMode = "OFFICIAL").rosterCaption())
+    }
+
+    @Test fun rosterLabelsDistinguishConnectedAndUnconnectedDeclarations() {
+        val member = AssemblyMember("second", "둘째", "p", "정당", "UNLINKED")
+        assertEquals("신고 미연결", member.reportLinkLabel("EXAMPLE"))
+        assertEquals("신고 확인", member.reportLinkLabel("OFFICIAL"))
+        assertEquals("신고 보기", member.copy(reportStatus = "LINKED").reportLinkLabel("OFFICIAL"))
+    }
+
     @Test fun declarationBadgeIsVisibleOnlyForOfficialData() {
         assertEquals(null, assemblyModeBadge("EXAMPLE"))
         assertEquals(null, assemblyModeBadge(null))
@@ -14,6 +28,24 @@ class AssemblyDisplayTest {
         val year = AssemblyYear(2026, "2025-12-31", "OFFICIAL")
         assertEquals("당시 소속이 확인된 정기공개 신고자", year.partyMembersLabel)
         assertEquals("소속 의원", year.copy(dataMode = "EXAMPLE").partyMembersLabel)
+    }
+
+    @Test fun personalPagesAndAnnualVolumesUseTheSelectedYearAndDeclarationMode() {
+        val year = AssemblyYear(2026, "2025-12-31", "OFFICIAL")
+        val download = "https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do"
+        val volume = "$download?controlNo=187346&fileNum=3"
+        val oldVolume = "$download?controlNo=168626&fileNum=3"
+        assertEquals("$volume#page=81", year.verifiedPersonalSource("$volume#page=81"))
+        assertEquals(null, year.verifiedPersonalSource(volume))
+        assertEquals(null, year.verifiedPersonalSource("$oldVolume#page=10"))
+        assertEquals(null, year.annualDeclarationFallback("LINKED"))
+        assertEquals(volume, year.annualDeclarationFallback("UNLINKED"))
+        assertEquals(oldVolume, year.copy(year = 2025).annualDeclarationFallback("UNLINKED"))
+        val example = year.copy(dataMode = "EXAMPLE")
+        assertEquals(null, example.verifiedPersonalSource("$volume#page=81"))
+        assertEquals("$volume#page=1", example.annualDeclarationFallback("LINKED"))
+        assertEquals(volume, example.annualDeclarationFallback("UNLINKED"))
+        assertEquals(null, example.copy(year = 2027).annualDeclarationFallback("LINKED"))
     }
 
     @Test fun sourceCaptionUsesOnlyThePdfPageSuppliedInTheDownloadLink() {
@@ -34,13 +66,16 @@ class AssemblyDisplayTest {
     @Test fun declarationKeepsUnknownCurrentAndKnownPreviousWithoutInventingChanges() {
         val unknown = DeclaredHolding(null, "종목", "SELF", 320, null, null, "UNKNOWN")
         assertEquals("수량 미확인", unknown.amountLabel())
-        assertEquals("직전 320주", unknown.historyLabel())
+        assertEquals("직전 320주", unknown.comparisonNote("OFFICIAL"))
         val family = unknown.copy(relationship = "SPOUSE", previousShares = null, shares = 80)
         assertEquals("80주", family.amountLabel())
-        assertEquals("비교 자료 없음", family.historyLabel())
         val compared = unknown.copy(previousShares = 1000, shares = 1240, deltaShares = 240, comparisonStatus = "INCREASE")
-        assertEquals("240주 증가", compared.amountLabel())
-        assertEquals("1,000주 → 1,240주", compared.historyLabel())
+        assertEquals("1,240주", compared.amountLabel())
+        assertEquals("직전 1,000주 · 240주 증가", compared.comparisonNote("OFFICIAL"))
+        assertEquals(null, compared.comparisonNote("EXAMPLE"))
+        assertEquals("직전 1,000주", compared.copy(comparisonStatus = "UNKNOWN").comparisonNote("OFFICIAL"))
+        assertEquals(null, family.comparisonNote("OFFICIAL"))
+        assertEquals("0주", compared.copy(shares = 0).amountLabel())
     }
 
     @Test fun partyCountDistinguishesVerifiedZeroPartialCountsAndMissingRecords() {

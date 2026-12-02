@@ -6,6 +6,8 @@ import com.example.stocktrace.detail.partyHolding
 import com.google.gson.JsonObject
 import java.net.URLEncoder
 
+private val decimalShareCount = Regex("[0-9]+\\.[0-9]+")
+
 internal class AssemblyRepository(private val api: AccountStocks) {
     suspend fun years(): List<AssemblyYear> {
         val years = api.request("/assembly/years").rows().map(::annualMetadata)
@@ -57,15 +59,25 @@ internal class AssemblyRepository(private val api: AccountStocks) {
                 AssemblyResult.StockParties(query.stockCode, body.required("stockName"), body.int("holderCount"),
                     body.long("shares"), body.coverage(), rows.map(::partyHolding))
             }
-            is AssemblyQuery.Members -> AssemblyResult.Members(rows.map(::member), requireNotNull(body.int("total")), next)
+            is AssemblyQuery.Members -> {
+                val members = rows.map(::member)
+                require(members.all { query.partyId == null || it.partyId == query.partyId })
+                require(members.all { query.reportStatus == null || it.reportStatus == query.reportStatus })
+                AssemblyResult.Members(members, requireNotNull(body.int("total")), next)
+            }
             is AssemblyQuery.Holdings -> {
                 val member = member(body)
                 require(member.memberId == query.memberId)
                 val source = verifiedDeclarationSource(year.dataMode, member.reportStatus, body.text("sourceUrl"))
-                AssemblyResult.Holdings(member, body.int("previousYear"), source, rows.map {
-                    DeclaredHolding(it.text("stockCode"), it.required("stockName"), it.required("relationship"),
-                        it.long("previousShares"), it.long("shares"), it.long("deltaShares"), it.required("comparisonStatus"))
-                })
+                val personal = if (body.has("declarationSourceUrl")) body.text("declarationSourceUrl") else source
+                AssemblyResult.Holdings(member, body.int("previousYear"), source, rows.map { row ->
+                    val presence = row.text("reportPresence")
+                    DeclaredHolding(row.text("stockCode"), row.required("stockName"), row.required("relationship"),
+                        row.long("previousShares"), row.long("shares"), row.long("deltaShares"), row.required("comparisonStatus"),
+                        ReportPresence.entries.find { it.name == presence } ?: ReportPresence.UNKNOWN,
+                        row.optional("sharesExact")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                            ?.asString?.takeIf(decimalShareCount::matches))
+                }, year.verifiedPersonalSource(personal))
             }
         }
     }

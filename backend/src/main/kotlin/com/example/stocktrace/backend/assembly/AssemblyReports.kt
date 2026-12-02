@@ -10,15 +10,19 @@ internal typealias Fields = Map<String, Any?>
 internal data class Position(val code: String?, val name: String, val owner: String, val relationship: String) {
     val identity get() = code?.let { Triple(it, owner, relationship) }
 }
-internal data class Holding(val position: Position, val quantity: Long?)
-internal data class Member(val id: String, val name: String, val party: String?, val holdings: List<Holding>?, val url: String? = null) {
+internal data class Holding(val position: Position, val quantity: Long?, val quantityExact: String? = null)
+internal data class Member(val id: String, val name: String, val party: String?, val holdings: List<Holding>?,
+                          val url: String? = null, val declarationSourceUrl: String? = null) {
     val status get() = if (holdings == null) "UNLINKED" else "LINKED"
     fun fields(): Fields = mapOf("memberId" to id, "name" to name, "partyId" to party,
         "partyName" to parties[party], "reportStatus" to status)
     fun positions(): List<Holding> {
         val (identified, unresolved) = holdings.orEmpty().partition { it.position.identity != null }
         return identified.groupBy { it.position.identity }.values.map { rows ->
-            rows.first().copy(quantity = if (rows.any { it.quantity == null }) null else rows.sumOf { it.quantity!! })
+            val whole = if (rows.all { it.quantity != null }) rows.sumOf { it.quantity!! } else null
+            val exact = if (rows.any { it.quantityExact != null } && rows.all { it.quantity != null || it.quantityExact != null })
+                rows.sumOf { it.quantityExact?.toBigDecimal() ?: it.quantity!!.toBigDecimal() }.toPlainString() else null
+            rows.first().copy(quantity = whole, quantityExact = exact)
         } + unresolved
     }
     fun self(code: String) = holdings.orEmpty().filter { it.position.code == code && it.position.relationship == "SELF" }
@@ -95,11 +99,13 @@ internal class AssemblyReports(val years: List<AnnualReport>, val stocks: Map<St
         val old = prior?.members?.find { it.id == member.id }?.positions().orEmpty()
         val now = member.positions()
         val remaining = old.toMutableList()
-        val comparisons = now.map { row ->
+        val currentRows = now.map { row ->
             val match = row.position.identity?.let { id -> remaining.find { it.position.identity == id } }
             if (match != null) remaining.remove(match)
             row to match
-        } + remaining.map { null to it }
+        }
+        val unpaired = currentRows.filter { it.second == null }.map { it.first.position }
+        val comparisons = currentRows + remaining.map { null to it }
         val items = if (member.holdings == null) emptyList() else comparisons.map { (latest, earlier) ->
             val key = (latest ?: earlier!!).position
             val before = earlier?.quantity
@@ -111,10 +117,19 @@ internal class AssemblyReports(val years: List<AnnualReport>, val stocks: Map<St
                 delta < 0 -> "DECREASE"
                 else -> "UNCHANGED"
             }
+            val presence = when {
+                latest != null -> "CURRENT"
+                key.code == null -> "UNKNOWN"
+                // Different owner keys alone do not prove two relatives are distinct across editions.
+                unpaired.any { it.relationship == key.relationship && (it.code == null || it.code == key.code) } -> "UNKNOWN"
+                else -> "PREVIOUS_ONLY"
+            }
             mapOf("stockCode" to key.code, "stockName" to key.name, "relationship" to key.relationship,
-                "previousShares" to before, "shares" to current, "deltaShares" to delta, "comparisonStatus" to status)
+                "previousShares" to before, "shares" to current, "deltaShares" to delta, "comparisonStatus" to status,
+                "reportPresence" to presence, "sharesExact" to latest?.quantityExact)
         }
-        return member.fields() + mapOf("previousYear" to prior?.year, "sourceUrl" to member.url, "items" to items)
+        return member.fields() + mapOf("previousYear" to prior?.year, "sourceUrl" to member.url,
+            "declarationSourceUrl" to member.declarationSourceUrl, "items" to items)
     }
 }
 

@@ -72,6 +72,17 @@ private class AssemblyController(private val api: AssemblyRepository, private va
         if (!section.loading && section.failure == null) section.data?.nextCursor?.let { read(query, it) }
     }
 
+    override fun clearMemberSearch() {
+        val searches = state.value.sections.keys.filterIsInstance<AssemblyQuery.Members>().filter {
+            it.q.isNotBlank() && it.partyId == null && it.stockCode == null && it.reportStatus == null
+        }
+        searches.forEach { query ->
+            requests.remove(query)?.cancel()
+            failedCursors.remove(query)
+        }
+        mutable.value = state.value.copy(sections = state.value.sections - searches.toSet())
+    }
+
     override fun retry(query: AssemblyQuery) {
         val section = state.value.sections[query] ?: return
         val failure = section.failure ?: return
@@ -91,7 +102,13 @@ private class AssemblyController(private val api: AssemblyRepository, private va
             try {
                 val page = api.read(year, query, cursor)
                 ensureActive()
-                publish(HomeSection(data = if (cursor == null) page else appendPages(section.data, page)))
+                val result = if (cursor == null) page else appendPages(section.data, page)
+                if (result is AssemblyResult.Members) {
+                    val size = result.items.size
+                    require(result.items.distinctBy { it.memberId }.size == size)
+                    require(if (result.nextCursor == null) size == result.total else size in 1 until result.total)
+                }
+                publish(HomeSection(data = result))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

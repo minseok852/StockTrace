@@ -77,6 +77,32 @@ class AssemblyDataTest {
                 a.load(query)
                 val holdings = a.finished(query).data as AssemblyResult.Holdings
                 assertEquals(id, if (id in setOf("official", "whole")) url else null, holdings.sourceUrl)
+                assertEquals(id, if (id == "official") url else null, holdings.declarationSourceUrl)
+            }
+        }
+    }
+
+    @Test fun personalGazetteIsIndependentOfStructuredHoldingsAndValidatedAgainstItsYear() {
+        val official = current.replace("EXAMPLE", "OFFICIAL")
+        val pages = mapOf("valid" to "$gazette#page=8", "wrong-year" to gazette.replace("187346", "168626") + "#page=8",
+            "whole" to gazette, "foreign" to "https://example.org/report#page=8")
+        serve({ path ->
+            if (path == "/assembly/years") 200 to """{"items":[{$official}]}"""
+            else {
+                val id = path.substringAfter("/members/").substringBefore('/')
+                200 to """{$official,"memberId":"$id","name":"의원","reportStatus":"UNLINKED","sourceUrl":null,
+                    "declarationSourceUrl":"${pages.getValue(id)}","items":[]}"""
+            }
+        }) { actions, _ ->
+            actions.start()
+            actions.state.first { it.year != null }
+            for (id in pages.keys) {
+                val query = AssemblyQuery.Holdings(id)
+                actions.load(query)
+                val holdings = actions.finished(query).data as AssemblyResult.Holdings
+                assertEquals("UNLINKED", holdings.member.reportStatus)
+                assertTrue(holdings.items.isEmpty())
+                assertEquals(if (id == "valid") "$gazette#page=8" else null, holdings.declarationSourceUrl)
             }
         }
     }
@@ -94,6 +120,34 @@ class AssemblyDataTest {
             assertTrue(empty.years.data!!.isEmpty())
             assertNull(empty.year)
             assertEquals(listOf("/assembly/years", "/assembly/years"), paths)
+        }
+    }
+
+    @Test fun declaredShareQuantitiesPreserveExactDecimalsIntegerZeroAndUnknown() {
+        val official = current.replace("EXAMPLE", "OFFICIAL")
+        val values = listOf(
+            """"shares":null,"sharesExact":"10.709951"""" to "10.709951주",
+            """"shares":null,"sharesExact":"0.012345678901234567890"""" to "0.012345678901234567890주",
+            """"shares":0,"sharesExact":null""" to "0주",
+            """"shares":1240""" to "1,240주",
+            """"shares":null,"sharesExact":null""" to "수량 미확인",
+            """"shares":null""" to "수량 미확인",
+            """"shares":null,"sharesExact":"1e-2"""" to "수량 미확인",
+            """"shares":null,"sharesExact":1.25""" to "수량 미확인"
+        )
+        val rows = values.joinToString { (fields, _) ->
+            """{"stockName":"테스트","relationship":"SELF","comparisonStatus":"UNKNOWN",$fields}"""
+        }
+        serve({ path ->
+            if (path == "/assembly/years") 200 to """{"items":[{$official}]}"""
+            else 200 to """{$official,"memberId":"m","name":"신고자","reportStatus":"LINKED","items":[$rows]}"""
+        }) { actions, _ ->
+            actions.start()
+            actions.state.first { it.year != null }
+            val query = AssemblyQuery.Holdings("m")
+            actions.load(query)
+            val result = actions.finished(query).data as AssemblyResult.Holdings
+            assertEquals(values.map { it.second }, result.items.map { it.amountLabel() })
         }
     }
 
@@ -163,6 +217,83 @@ class AssemblyDataTest {
         }
     }
 
+    @Test fun partyRosterLoadsOnlySelectedDeclarationAndRetriesWrongPartyPageWithSameCursor() {
+        val roster = "/assembly/members?year=2026&partyId=other&limit=20"
+        val next = "$roster&cursor=page%2B2"
+        val attempts = AtomicInteger()
+        val linked = """{"memberId":"first","name":"첫째","partyId":"other","reportStatus":"LINKED"}"""
+        val unlinked = """{"memberId":"second","name":"둘째","partyId":"other","reportStatus":"UNLINKED"}"""
+        serve({ path ->
+            when (path) {
+                "/assembly/years" -> 200 to years
+                roster -> 200 to """{$current,"items":[$linked],"total":2,"nextCursor":"page+2"}"""
+                next -> {
+                    val row = if (attempts.incrementAndGet() == 1) unlinked.replace("other","reform") else unlinked
+                    200 to """{$current,"items":[$row],"total":2,"nextCursor":null}"""
+                }
+                "/assembly/members/second/holdings?year=2026" -> 200 to """{$current,"memberId":"second","name":"둘째",
+                    "partyId":"other","reportStatus":"UNLINKED","sourceUrl":null,"previousYear":2025,"items":[]}"""
+                else -> 404 to "{}"
+            }
+        }) { a, paths ->
+            a.start()
+            a.state.first { it.year != null }
+            val query = AssemblyQuery.Members(partyId = "other")
+            a.load(query)
+            assertEquals("page+2", a.finished(query).data!!.nextCursor)
+            a.loadMore(query)
+            val failed = a.finished(query)
+            assertEquals("INVALID_RESPONSE", failed.failure?.code)
+            assertEquals(listOf("first"), (failed.data as AssemblyResult.Members).items.map { it.memberId })
+            a.retry(query)
+            val complete = a.finished(query).data as AssemblyResult.Members
+            assertEquals(complete.total, complete.items.size)
+            assertEquals(listOf("LINKED","UNLINKED"), complete.items.map { it.reportStatus })
+            assertNull(complete.nextCursor)
+            assertEquals(listOf("/assembly/years", roster, next, next), paths)
+
+            val selected = AssemblyQuery.Holdings(complete.items.last().memberId)
+            a.load(selected)
+            a.load(selected)
+            val detail = a.finished(selected).data as AssemblyResult.Holdings
+            assertEquals("UNLINKED", detail.member.reportStatus)
+            assertTrue(detail.items.isEmpty())
+            a.load(query)
+            assertEquals(listOf("/assembly/members/second/holdings?year=2026"), paths.filter { "/holdings?" in it })
+            assertEquals(1, paths.count { it == roster })
+        }
+    }
+
+    @Test fun nonzeroRosterTotalCannotBeShownAsEmptyWithoutAnotherPage() = serve({ path ->
+        if (path == "/assembly/years") 200 to years else 200 to """{$current,"items":[],"total":1,"nextCursor":null}"""
+    }) { a, _ ->
+        a.start()
+        a.state.first { it.year != null }
+        val query = AssemblyQuery.Members(partyId = "reform")
+        a.load(query)
+        val section = a.finished(query)
+        assertEquals("INVALID_RESPONSE", section.failure?.code)
+        assertNull(section.data)
+    }
+
+    @Test fun onlyServerConfirmedPreviousRowsKeepTheirPresenceAcrossApiVersions() = serve({ path ->
+        val template = """{"stockName":"종목","relationship":"SELF","previousShares":320,"shares":null,"comparisonStatus":"UNKNOWN"}"""
+        val rows = listOf("CURRENT","PREVIOUS_ONLY","UNKNOWN","FUTURE",null).map {
+            if (it == null) template else template.dropLast(1) + ""","reportPresence":"$it"}"""
+        }
+        if (path == "/assembly/years") 200 to years else 200 to """{$current,"memberId":"selected","name":"표본",
+            "reportStatus":"LINKED","items":[${rows.joinToString(",")}]}"""
+    }) { a, _ ->
+        a.start()
+        a.state.first { it.year != null }
+        val query = AssemblyQuery.Holdings("selected")
+        a.load(query)
+        val rows = (a.finished(query).data as AssemblyResult.Holdings).items
+        assertEquals(listOf(ReportPresence.CURRENT, ReportPresence.PREVIOUS_ONLY, ReportPresence.UNKNOWN,
+            ReportPresence.UNKNOWN, ReportPresence.UNKNOWN), rows.map { it.reportPresence })
+        assertTrue(rows.all { it.previousShares == 320L && it.shares == null && it.deltaShares == null })
+    }
+
     @Test fun officialPartyStocksAppendAtOriginalYearAndLastPageRemainsCached() {
         val official = current.replace("EXAMPLE","OFFICIAL")
         val samsung = """{"stockCode":"005930","stockName":"삼성전자","holderCount":2,"shares":1920,"previousShares":1680,"deltaShares":null}"""
@@ -204,6 +335,47 @@ class AssemblyDataTest {
             assertTrue(linked.items.isEmpty())
             assertEquals(gazette, linked.sourceUrl)
             assertEquals(2, paths.count { it.startsWith("/assembly/stocks?") })
+        }
+    }
+
+    @Test fun clearingANameSearchDiscardsLateResultsAndKeepsPartyRosters() {
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val matching = """{"memberId":"first","name":"동명","reportStatus":"UNLINKED"},
+            {"memberId":"second","name":"동명","partyId":"other","partyName":"그 외","reportStatus":"LINKED"}"""
+        serve({ path ->
+            when {
+                path == "/assembly/years" -> 200 to years
+                path.contains("q=slow") -> {
+                    started.complete(Unit)
+                    release.await(4, TimeUnit.SECONDS)
+                    200 to """{$current,"total":0,"items":[]}"""
+                }
+                path == "/assembly/members?year=2026&q=new&limit=20" ->
+                    200 to """{$current,"total":2,"items":[$matching]}"""
+                path.contains("partyId=other") -> 200 to """{$current,"total":0,"items":[]}"""
+                else -> 400 to "{}"
+            }
+        }) { actions, _ ->
+            actions.start()
+            actions.state.first { it.year != null }
+            val roster = AssemblyQuery.Members(partyId = "other")
+            val slow = AssemblyQuery.Members(q = "slow")
+            val newer = AssemblyQuery.Members(q = "new")
+            try {
+                actions.load(roster)
+                actions.finished(roster)
+                actions.load(slow)
+                started.await()
+                actions.clearMemberSearch()
+                actions.load(newer)
+                val members = actions.finished(newer).data as AssemblyResult.Members
+                assertEquals(listOf("first", "second"), members.items.map { it.memberId })
+                assertNull(members.items.first().partyId)
+                release.countDown()
+                actions.clearMemberSearch()
+                assertEquals(setOf(roster), actions.state.value.sections.keys)
+            } finally { release.countDown() }
         }
     }
 

@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -32,7 +31,7 @@ import com.example.stocktrace.ui.design.*
 import java.io.Serializable
 
 private enum class HoldingView(val title: String) {
-    PARTY("정당별 보유 종목"), STOCK("종목별 보유 정당"), MEMBER("재산 신고 비교")
+    PARTY("정당별 보유 종목"), STOCK("종목별 보유 정당"), ROSTER("소속 의원"), MEMBER("재산 신고"), SEARCH("의원 이름 검색")
 }
 private data class HoldingPage(val view: HoldingView, val id: String, val name: String) : Serializable
 
@@ -50,17 +49,25 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
         val query = when (page?.view) {
             HoldingView.PARTY -> AssemblyQuery.Stocks(page.id)
             HoldingView.STOCK -> AssemblyQuery.StockParties(page.id)
+            HoldingView.ROSTER -> AssemblyQuery.Members(partyId = page.id)
             HoldingView.MEMBER -> AssemblyQuery.Holdings(page.id)
+            HoldingView.SEARCH -> null
             null -> if (byStock) AssemblyQuery.Stocks() else AssemblyQuery.Parties
         }
+        // The example "other" party has two declaration shortcuts in the prototype.
+        // Reuse its roster page so the preview and the full list share a single request.
+        val previewRoster = if (page?.view == HoldingView.PARTY && page.id == "other" && year?.dataMode == "EXAMPLE")
+            AssemblyQuery.Members(partyId = page.id) else null
         LaunchedEffect(year, query) {
-            if (year != null) {
+            if (year != null && query != null) {
                 actions.load(query)
                 if (page?.view == HoldingView.PARTY) actions.load(AssemblyQuery.Parties)
+                if (previewRoster != null) actions.load(previewRoster)
             }
         }
         val screenKey = page?.let { "${path.size}-${it.view}-${it.id}" } ?: "root-$byStock"
         val back = {
+            if (page?.view == HoldingView.SEARCH) actions.clearMemberSearch()
             scrollPages.removeState(screenKey)
             path = ArrayList(path.dropLast(1))
         }
@@ -70,16 +77,28 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
         val party = (state.sections[AssemblyQuery.Parties]?.data as? AssemblyResult.Parties)
             ?.items?.find { it.partyId == page?.id }
         val open: (HoldingPage) -> Unit = { target -> if (target != path.lastOrNull()) path = ArrayList(path + target) }
+        val openMember: (AssemblyMember) -> Unit = { member ->
+            open(HoldingPage(HoldingView.MEMBER, member.memberId, member.name))
+        }
         scrollPages.SaveableStateProvider(screenKey) {
-            var membersExpanded by rememberSaveable { mutableStateOf(false) }
-            val membersQuery = if (page?.view == HoldingView.PARTY && membersExpanded)
-                AssemblyQuery.Members(partyId = page.id, reportStatus = "LINKED") else null
-            LaunchedEffect(year, membersQuery) {
-                if (year != null && membersQuery != null) actions.load(membersQuery)
+            if (page?.view == HoldingView.SEARCH && year != null) {
+                AssemblyMemberSearch(year, state, actions, openMember, back)
+                return@SaveableStateProvider
+            }
+            if (query == null) return@SaveableStateProvider
+            if (page?.view == HoldingView.MEMBER && year != null) {
+                MemberDeclarationScreen(year, result as? AssemblyResult.Holdings,
+                    header = { AssemblyBackHeader(page.view.title, back) },
+                    loadState = { AssemblyLoadState(state, query, actions) })
+                return@SaveableStateProvider
             }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = StockTraceLayout.pageInset,
                 end = StockTraceLayout.pageInset, top = trackingTopPadding(), bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(if (page == null) 8.dp else 16.dp)) {
+                verticalArrangement = Arrangement.spacedBy(when {
+                    page == null -> 8.dp
+                    page.view == HoldingView.ROSTER -> 12.dp
+                    else -> 16.dp
+                })) {
                 if (page == null) {
                     item { TrackingHeading() }
                     item { TrackingTargets(true, corporate) }
@@ -101,8 +120,10 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                     if (year != null) {
                         item { Note("재산공개 기준일  " + year.referenceDate.replace('-', '.')) }
                         item {
-                            Row(Modifier.fillMaxWidth().semantics { disabled() }
-                                .background(StockTraceColors.card, StockTraceShapes.pill)
+                            Row(Modifier.fillMaxWidth().clip(StockTraceShapes.pill).background(StockTraceColors.card)
+                                .testTag("assembly-search-open").clickable(role = Role.Button) {
+                                    open(HoldingPage(HoldingView.SEARCH, "", ""))
+                                }
                                 .heightIn(min = StockTraceLayout.searchHeight).padding(horizontal = 16.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Icon(painterResource(R.drawable.stock_search), null, Modifier.size(20.dp), StockTraceColors.secondaryText)
@@ -119,34 +140,32 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                         item { Note(if (byStock) "종목을 선택하면 소속 정당별 합계를 볼 수 있어요." else "공개 당시 소속 기준 · 의원 본인 명의 보유분") }
                     }
                 } else if (year != null) {
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = back) { Icon(painterResource(R.drawable.stock_back), "뒤로가기", Modifier.size(20.dp)) }
-                            Text(page.view.title,
-                                Modifier.semantics { heading() }, style = StockTraceType.stockName)
-                        }
-                    }
+                    item { AssemblyBackHeader(page.view.title, back) }
                     if (badge != null) item { ModeLabel(badge) }
-                    if (page.view != HoldingView.MEMBER) item {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (page.view == HoldingView.PARTY) PartyLogo(page.id) else StockLogo(page.id, page.name)
-                            Text(page.name, style = StockTraceType.listPrice)
+                    if (page.view == HoldingView.ROSTER) {
+                        item { Text(page.name, style = StockTraceType.listPrice) }
+                        item { Note(year.rosterCaption()) }
+                        item {
+                            AssemblyRow("보유 종목 보기", tag = "assembly-roster-stocks") {
+                                open(HoldingPage(HoldingView.PARTY, page.id, page.name))
+                            }
                         }
+                        item { SectionTitle("소속 의원") }
                     }
-                    if (page.view != HoldingView.MEMBER) item { Note("${year.year}년 공개 · 기준일 " + year.referenceDate.replace('-', '.')) }
+                    if (page.view == HoldingView.PARTY || page.view == HoldingView.STOCK) {
+                        item {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (page.view == HoldingView.PARTY) PartyLogo(page.id) else StockLogo(page.id, page.name)
+                                Text(page.name, style = StockTraceType.listPrice)
+                            }
+                        }
+                        item { Note("${year.year}년 공개 · 기준일 " + year.referenceDate.replace('-', '.')) }
+                    }
                     if (page.view == HoldingView.PARTY) {
                         item {
-                            PartyMembersRow(year, party) { membersExpanded = !membersExpanded }
-                        }
-                        if (membersQuery != null) {
-                            val members = state.sections[membersQuery]?.data as? AssemblyResult.Members
-                            if (members != null && members.items.isEmpty()) item { Note("연결된 신고서가 없어요.") }
-                            items(members?.items.orEmpty(), key = { "member-" + it.memberId }) { member ->
-                                AssemblyRow(member.name, "재산 신고 보기", "assembly-member-${member.memberId}") {
-                                    open(HoldingPage(HoldingView.MEMBER, member.memberId, member.name))
-                                }
+                            PartyMembersRow(year, party) {
+                                open(HoldingPage(HoldingView.ROSTER, page.id, page.name))
                             }
-                            item { AssemblyLoadState(state, membersQuery, actions) }
                         }
                         if (result is AssemblyResult.Stocks && result.coverage == "COMPLETE" && result.items.isNotEmpty()
                             && party?.stockCount != null && party.stockCount > 0) item {
@@ -187,6 +206,19 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                                 { StockLogo(row.stockCode, row.stockName) }) { open(HoldingPage(HoldingView.STOCK, row.stockCode, row.stockName)) }
                         }
                         if (result.items.isNotEmpty() && page != null && !partial) item { Note("본인 보유 합계 · 소속 의원 변동도 합계에 반영돼요.") }
+                        if (previewRoster != null) {
+                            val members = state.sections[previewRoster]?.data as? AssemblyResult.Members
+                            items(members?.items.orEmpty().filter { it.reportStatus == "LINKED" }.take(2),
+                                key = { "direct-" + it.memberId }) { member ->
+                                AssemblyRow(member.name, member.reportLinkLabel(year?.dataMode), "assembly-direct-${member.memberId}") { openMember(member) }
+                            }
+                        }
+                    }
+                    is AssemblyResult.Members -> {
+                        if (result.total == 0) item { Note("이 연도에 이 정당 소속으로 확인된 의원이 없어요.") }
+                        items(result.items, key = { "member-" + it.memberId }) { member ->
+                            AssemblyRow(member.name, member.reportLinkLabel(year?.dataMode), "assembly-member-${member.memberId}") { openMember(member) }
+                        }
                     }
                     is AssemblyResult.StockParties -> {
                         if (result.coverage == "PARTIAL") item { Note("일부 보유 자료만 확인됐어요") }
@@ -201,7 +233,6 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                         }
                         if (result.items.isNotEmpty()) item { Note("보유가 확인된 그룹만 표시해요.") }
                     }
-                    is AssemblyResult.Holdings -> if (year != null) memberDeclaration(year, result)
                     else -> Unit
                 }
                 item {
@@ -213,7 +244,15 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
 }
 
 @Composable
-private fun ModeLabel(label: String) {
+internal fun AssemblyBackHeader(title: String, back: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = back) { Icon(painterResource(R.drawable.stock_back), "뒤로가기", Modifier.size(20.dp)) }
+        Text(title, Modifier.semantics { heading() }, style = StockTraceType.stockName)
+    }
+}
+
+@Composable
+internal fun ModeLabel(label: String) {
     Text(label,
         Modifier.background(StockTraceColors.selectedBackground, StockTraceShapes.badge)
             .padding(horizontal = 8.dp, vertical = 3.dp),
@@ -253,7 +292,7 @@ internal fun PartyMembersRow(year: AssemblyYear, party: AssemblyParty?, toggle: 
 }
 
 @Composable
-private fun AssemblyRow(name: String, value: String, tag: String? = null, logo: (@Composable () -> Unit)? = null,
+private fun AssemblyRow(name: String, value: String? = null, tag: String? = null, logo: (@Composable () -> Unit)? = null,
                         open: (() -> Unit)? = null) {
     val interactive = if (open == null) Modifier.semantics(mergeDescendants = true) {}
         else Modifier.clickable(role = Role.Button, onClick = open)
@@ -268,7 +307,7 @@ private fun AssemblyRow(name: String, value: String, tag: String? = null, logo: 
             }
         }
         val metrics: @Composable () -> Unit = {
-            Text(value, style = StockTraceType.stateBody, color = StockTraceColors.secondaryText)
+            if (value != null) Text(value, style = StockTraceType.stateBody, color = StockTraceColors.secondaryText)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (available < 310.dp || LocalDensity.current.fontScale > 1.2f) {

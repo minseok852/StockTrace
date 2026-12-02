@@ -5,15 +5,17 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun OriginalDocumentButton(url: String, label: String, modifier: Modifier = Modifier) {
+internal fun OriginalDocumentButton(url: String, label: String, modifier: Modifier = Modifier, textStyle: TextStyle? = null) {
     val context = LocalContext.current
     var linkError by remember(url) { mutableStateOf(false) }
     if (linkError) {
@@ -27,7 +29,7 @@ internal fun OriginalDocumentButton(url: String, label: String, modifier: Modifi
             linkError = true
         }
     }, modifier = modifier.fillMaxWidth().heightIn(min = 54.dp)) {
-        Text(label)
+        Text(label, style = textStyle ?: LocalTextStyle.current)
         Text("↗", Modifier.padding(start = 8.dp).clearAndSetSemantics { })
     }
 }

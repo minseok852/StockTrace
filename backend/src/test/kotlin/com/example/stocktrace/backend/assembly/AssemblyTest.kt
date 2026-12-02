@@ -15,6 +15,62 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AssemblyTest {
+    @Test fun exactFractionKeepsOriginalPrecisionAndLegacyWholeShares() {
+        val path = java.nio.file.Files.createTempFile("fraction", ".json")
+        val api = configuredAssemblyApi(path.toString())
+        server.createContext("/api/v1/assembly/members") { exchange -> exchange.use(api::serve) }
+        fun holding(code: String, qty: String, extra: String = "") =
+            """{"position":{"name":"표본","code":$code,"owner":"self","relationship":"SELF"},"quantity":$qty$extra}"""
+        val half = holding("\"005930\"", "null", ""","quantityExact":"10.709951"""")
+        val whole = holding("\"005930\"", "2")
+        val unknown = holding("null", "null")
+        val zero = holding("null", "0")
+        fun write(rows: List<String>) = java.nio.file.Files.writeString(path,
+            """{"stocks":{"005930":"표본"},"years":[{"year":2026,"referenceDate":"2025-12-31","mode":"OFFICIAL",
+                "members":[{"id":"qa","name":"가상","party":"other","url":"https://example.test","holdings":[${rows.joinToString(",")}]}]}]}""")
+        fun read() = get("members/qa/holdings?year=2026")["items"].asJsonArray.map { it.asJsonObject }
+        try {
+            write(listOf(half, unknown, zero))
+            val rows = read()
+            assertEquals("10.709951", rows.first()["sharesExact"]?.asString)
+            assertTrue(rows.first()["shares"].isJsonNull && rows.first()["deltaShares"].isJsonNull)
+            assertTrue(rows[1]["sharesExact"].isJsonNull && rows[1]["shares"].isJsonNull)
+            assertTrue(rows[2]["sharesExact"].isJsonNull && rows[2]["shares"].asLong == 0L)
+            write(listOf(half, whole))
+            assertEquals("12.709951", read().single()["sharesExact"].asString)
+            write(listOf(half, holding("\"005930\"", "null")))
+            assertTrue(read().single()["sharesExact"].isJsonNull)
+        } finally { java.nio.file.Files.deleteIfExists(path) }
+    }
+    @Test fun officialDeclarationCanBeReadWithoutImportingHoldings() {
+        val path = java.nio.file.Files.createTempFile("declaration-source", ".json")
+        val api = configuredAssemblyApi(path.toString())
+        server.createContext("/api/v1/assembly/members") { exchange -> exchange.use(api::serve) }
+        val base = "https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=187346&fileNum=3"
+        val source = base + "#page=19"
+        val member = """{"id":"one","name":"가상","party":"other","holdings":null,"url":null}"""
+        fun write(row: String) = java.nio.file.Files.writeString(path,
+            """{"stocks":{},"years":[{"year":2026,"referenceDate":"2025-12-31","mode":"OFFICIAL","members":[$row]}]}""")
+        fun withSource(url: String) = member.dropLast(1) + ""","declarationSourceUrl":"$url"}"""
+        fun detail() = get("members/one/holdings?year=2026")
+        try {
+            write(withSource(source))
+            val result = detail()
+            assertEquals(source, result["declarationSourceUrl"]?.asString)
+            assertTrue(result["sourceUrl"].isJsonNull && result["items"].asJsonArray.size() == 0)
+            assertEquals("UNLINKED", result["reportStatus"].asString)
+            assertEquals(0, get("members?year=2026&reportStatus=LINKED")["total"].asInt)
+            assertEquals(1, get("members?year=2026&reportStatus=UNLINKED")["total"].asInt)
+            write(member)
+            assertTrue(detail()["declarationSourceUrl"].isJsonNull)
+            write(member.replace("""null,"url":null""", """[],"url":"$source"""") )
+            assertEquals(source, detail()["declarationSourceUrl"].asString)
+            for (bad in listOf(base, source.replace("187346", "168626"), source.replace("nanet.go.kr", "example.org"), base + "#page=0")) {
+                write(withSource(bad))
+                assertEquals("SERVICE_UNAVAILABLE", get("members/one/holdings?year=2026", 503)["code"].asString)
+            }
+        } finally { java.nio.file.Files.deleteIfExists(path) }
+    }
     @Test fun invalidConfiguredPathIsAServiceError() {
         val api = configuredAssemblyApi("bad\u0000path")
         server.createContext("/api/v1/assembly/years") { exchange -> exchange.use(api::serve) }
@@ -117,10 +173,46 @@ class AssemblyTest {
         assertEquals(320L, lg["previousShares"].asLong)
         assertTrue(lg["shares"].isJsonNull && lg["deltaShares"].isJsonNull)
         assertEquals("UNKNOWN", lg["comparisonStatus"].asString)
+        assertEquals("CURRENT", lg["reportPresence"].asString)
         val missing = get("members/ex-3/holdings?year=2026")
         assertEquals("UNLINKED", missing["reportStatus"].asString)
         assertTrue(missing["sourceUrl"].isJsonNull && missing.getAsJsonArray("items").size() == 0)
         assertEquals("UNAVAILABLE", get("stocks?year=2026&partyId=other")["coverage"].asString)
+    }
+
+    @Test fun reportPresenceComparesSourceRowsIndependentlyOfTheirQuantity() {
+        val lg = Position("066570", "LG전자", "self", "SELF")
+        val before = Member("qa-member", "검증", "other", listOf(Holding(lg, 320)))
+        val old = AnnualReport(2025, "2024-12-31", "EXAMPLE", listOf(before))
+        fun rows(vararg current: Holding, prior: Holding = Holding(lg, 320)): List<Map<*, *>> {
+            val member = before.copy(holdings = current.toList())
+            val year = AnnualReport(2026, "2025-12-31", "EXAMPLE", listOf(member))
+            val previous = old.copy(members = listOf(before.copy(holdings = listOf(prior))))
+            val api = AssemblyReports(listOf(year, previous), assemblyExamples.stocks)
+            return (api.detail(year, member)["items"] as List<*>).map { it as Map<*, *> }
+        }
+        val missingQuantity = rows(Holding(lg, null)).single()
+        val priorOnly = rows().single()
+        for (row in listOf(missingQuantity, priorOnly)) {
+            assertEquals(320L, row["previousShares"])
+            assertNull(row["shares"])
+            assertNull(row["deltaShares"])
+            assertEquals("UNKNOWN", row["comparisonStatus"])
+        }
+        assertEquals("CURRENT", missingQuantity["reportPresence"])
+        assertEquals("PREVIOUS_ONLY", priorOnly["reportPresence"])
+        val zero = rows(Holding(lg, 0)).single()
+        assertEquals("CURRENT", zero["reportPresence"])
+        assertEquals(-320L, zero["deltaShares"])
+
+        val unidentified = lg.copy(code = null)
+        assertEquals(listOf("CURRENT", "UNKNOWN"), rows(Holding(unidentified, 30)).map { it["reportPresence"] })
+        assertEquals("UNKNOWN", rows(prior = Holding(unidentified, 320)).single()["reportPresence"])
+        val child = lg.copy(owner = "edition-A", relationship = "FAMILY")
+        val otherKey = child.copy(owner = "edition-B")
+        val uncertainOwner = rows(Holding(otherKey, 300), prior = Holding(child, 320))
+        assertEquals(listOf("CURRENT", "UNKNOWN"), uncertainOwner.map { it["reportPresence"] })
+        assertTrue(uncertainOwner.all { it["deltaShares"] == null })
     }
 
     @Test fun pagingFiltersAndErrors() {

@@ -8,6 +8,9 @@ from assembly_snapshot import member_header, positions, read_quantity, stock_cel
 
 
 class OfficialTablesTest(unittest.TestCase):
+    def test_exact_fraction_is_parsed_from_current_quantity_only(self):
+        self.assertEqual(annual.position_fields(["다우 10.709951주(0.1주 감소), 영 0주, 미기재"]), [
+            ("다우", None, "10.709951"), ("영", 0, None), ("미기재", None, None)])
     def test_multi_asset_zero_parenthetic_change_and_split_page(self):
         rows = ["삼성전자 0주(9주 감소), SK하이", "닉스 1,240주(20주 증가), 외국A 0.25주",
                 "안랩 1,860,000주"]
