@@ -11,7 +11,8 @@ internal data class Position(val code: String?, val name: String, val owner: Str
     val identity get() = code?.let { Triple(it, owner, relationship) }
 }
 internal data class Holding(val position: Position, val quantity: Long?)
-internal data class Member(val id: String, val name: String, val party: String?, val holdings: List<Holding>?, val url: String? = null) {
+internal data class Member(val id: String, val name: String, val party: String?, val holdings: List<Holding>?,
+                          val url: String? = null, val declarationSourceUrl: String? = null) {
     val status get() = if (holdings == null) "UNLINKED" else "LINKED"
     fun fields(): Fields = mapOf("memberId" to id, "name" to name, "partyId" to party,
         "partyName" to parties[party], "reportStatus" to status)
@@ -124,7 +125,8 @@ internal class AssemblyReports(val years: List<AnnualReport>, val stocks: Map<St
                 "previousShares" to before, "shares" to current, "deltaShares" to delta, "comparisonStatus" to status,
                 "reportPresence" to presence)
         }
-        return member.fields() + mapOf("previousYear" to prior?.year, "sourceUrl" to member.url, "items" to items)
+        return member.fields() + mapOf("previousYear" to prior?.year, "sourceUrl" to member.url,
+            "declarationSourceUrl" to member.declarationSourceUrl, "items" to items)
     }
 }
 

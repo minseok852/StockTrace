@@ -15,6 +15,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AssemblyTest {
+    @Test fun officialDeclarationCanBeReadWithoutImportingHoldings() {
+        val path = java.nio.file.Files.createTempFile("declaration-source", ".json")
+        val api = configuredAssemblyApi(path.toString())
+        server.createContext("/api/v1/assembly/members") { exchange -> exchange.use(api::serve) }
+        val base = "https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=187346&fileNum=3"
+        val source = base + "#page=19"
+        val member = """{"id":"one","name":"가상","party":"other","holdings":null,"url":null}"""
+        fun write(row: String) = java.nio.file.Files.writeString(path,
+            """{"stocks":{},"years":[{"year":2026,"referenceDate":"2025-12-31","mode":"OFFICIAL","members":[$row]}]}""")
+        fun withSource(url: String) = member.dropLast(1) + ""","declarationSourceUrl":"$url"}"""
+        fun detail() = get("members/one/holdings?year=2026")
+        try {
+            write(withSource(source))
+            val result = detail()
+            assertEquals(source, result["declarationSourceUrl"]?.asString)
+            assertTrue(result["sourceUrl"].isJsonNull && result["items"].asJsonArray.size() == 0)
+            assertEquals("UNLINKED", result["reportStatus"].asString)
+            assertEquals(0, get("members?year=2026&reportStatus=LINKED")["total"].asInt)
+            assertEquals(1, get("members?year=2026&reportStatus=UNLINKED")["total"].asInt)
+            write(member)
+            assertTrue(detail()["declarationSourceUrl"].isJsonNull)
+            write(member.replace("""null,"url":null""", """[],"url":"$source"""") )
+            assertEquals(source, detail()["declarationSourceUrl"].asString)
+            for (bad in listOf(base, source.replace("187346", "168626"), source.replace("nanet.go.kr", "example.org"), base + "#page=0")) {
+                write(withSource(bad))
+                assertEquals("SERVICE_UNAVAILABLE", get("members/one/holdings?year=2026", 503)["code"].asString)
+            }
+        } finally { java.nio.file.Files.deleteIfExists(path) }
+    }
     @Test fun invalidConfiguredPathIsAServiceError() {
         val api = configuredAssemblyApi("bad\u0000path")
         server.createContext("/api/v1/assembly/years") { exchange -> exchange.use(api::serve) }
