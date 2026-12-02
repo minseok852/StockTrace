@@ -45,6 +45,7 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
     val page = state.list.data
     val title = if (state.filter.isReport) state.filter.label + " 공시" else "거래 내역"
     val period = page?.period ?: state.summary.data?.period
+    val hasSummary = state.summary.data != null
     val topPadding = trackingTopPadding()
     val firstLoad = page == null && state.summary.data == null && state.summary.failure == null && state.list.failure == null
     key(state.days, state.filter, state.listRevision) {
@@ -67,7 +68,7 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
                     TrackingTargets(false, openAssembly, Modifier.padding(bottom = 12.dp))
                 }
                 item(key = "basis") {
-                    FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                    FlowRow(Modifier.fillMaxWidth().padding(bottom = if (hasSummary) 15.dp else 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
                         verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(if (firstLoad || state.initialLookupFailed) "조회 기간" else "공시 접수일", style = StockTraceType.stockName.copy(fontSize = 15.sp))
                         if (state.initialLookupFailed) Caption("공시 접수일 기준 · ${state.filter.label}")
@@ -76,7 +77,7 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
                     }
                 }
                 item(key = "period") {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 2.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = if (hasSummary) 12.dp else 2.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(7, 30, 90).forEach { days ->
                             TrackingOption("${days}일", state.days == days, Modifier.weight(1f), expand = true) { selectDays(days) }
                         }
@@ -111,7 +112,7 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
                     HoldingSummary(state.summary, state.filter, selectFilter, openReports) { retry(TrackingArea.SUMMARY) }
                 }
                 item(key = "types") {
-                    Column(Modifier.padding(top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Column(Modifier.padding(top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text("거래 유형", style = StockTraceType.actionLabel)
                         FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -123,7 +124,7 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
                     }
                 }
                 item(key = "list-title") {
-                    FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                    FlowRow(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.SpaceBetween,
                         verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(title, Modifier.align(Alignment.CenterVertically).semantics { heading() }, style = StockTraceType.sectionTitle)
                         if (period != null) Caption(trackingPeriod(period.from, period.to), Modifier.align(Alignment.CenterVertically))
