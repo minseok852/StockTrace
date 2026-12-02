@@ -1,5 +1,6 @@
 package com.example.stocktrace.assembly
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,7 +37,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun AssemblyMemberSearch(
     year: AssemblyYear, state: AssemblyState, actions: AssemblyActions,
-    openMember: (AssemblyMember) -> Unit, header: @Composable () -> Unit
+    openMember: (AssemblyMember) -> Unit, back: () -> Unit
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     var initialFocus by rememberSaveable { mutableStateOf(true) }
@@ -49,6 +50,11 @@ internal fun AssemblyMemberSearch(
         if (next.trim() != text) actions.clearMemberSearch()
         input = next
     }
+    val returnToStart = {
+        updateInput("")
+        focusManager.clearFocus()
+    }
+    BackHandler(input.isNotEmpty(), returnToStart)
     LaunchedEffect(Unit) {
         if (initialFocus) {
             focus.requestFocus()
@@ -63,7 +69,7 @@ internal fun AssemblyMemberSearch(
     }
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = StockTraceLayout.pageInset)
         .padding(top = trackingTopPadding())) {
-        header()
+        AssemblyBackHeader("의원 이름 검색", if (input.isEmpty()) back else returnToStart)
         Spacer(Modifier.height(8.dp))
         val mode = assemblyModeBadge(year.dataMode)
         ModeLabel(listOfNotNull("${year.year}년 공개", mode).joinToString(" · "))

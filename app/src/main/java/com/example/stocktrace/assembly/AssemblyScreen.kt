@@ -82,7 +82,7 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
         }
         scrollPages.SaveableStateProvider(screenKey) {
             if (page?.view == HoldingView.SEARCH && year != null) {
-                AssemblyMemberSearch(year, state, actions, openMember) { AssemblyBackHeader(page.view.title, back) }
+                AssemblyMemberSearch(year, state, actions, openMember, back)
                 return@SaveableStateProvider
             }
             if (query == null) return@SaveableStateProvider
@@ -244,7 +244,7 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
 }
 
 @Composable
-private fun AssemblyBackHeader(title: String, back: () -> Unit) {
+internal fun AssemblyBackHeader(title: String, back: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = back) { Icon(painterResource(R.drawable.stock_back), "뒤로가기", Modifier.size(20.dp)) }
         Text(title, Modifier.semantics { heading() }, style = StockTraceType.stockName)
