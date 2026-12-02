@@ -100,10 +100,11 @@ API 명세에서 정한 계정·관심 종목 동기화에 더해, 이 초안은
 |---|---|---|
 | `parties/{partyId}` | `displayName, logoKey?` | 정당의 안정적인 식별자와 표시 자산. ‘그 외·무소속’은 화면 묶음으로 처리하고 실제 소속과 무소속 여부를 보존한다. |
 | `assetReleases/{releaseId}` | `publicYear, referenceDate, publishedOn, previousReleaseId?, sourceUrl?, datasetKind, coverageStatus` | 공개 연도와 재산 기준일을 구분한다. 시안의 2026년 공개 예시 기준일은 2025-12-31이다. 예시 자료와 실제 자료는 서로 다른 데이터셋에 두고 같은 합계에 넣지 않는다. |
-| `assetReleases/{releaseId}/members/{memberId}` | `nameAtRelease, partyIdAtRelease?, affiliationStatus, reportId?, reportLinkStatus` | 동일한 의원의 연도 간 식별에는 안정적인 ID를 사용한다. 이름이 같은 의원을 구분하며, 탈당·당적 변경 후에도 과거 명단을 재현한다. 신고서 미연결과 본인 보유 0건을 구분한다. |
+| `assetReleases/{releaseId}/members/{memberId}` | `nameAtRelease, partyIdAtRelease?, affiliationStatus, reportId?, reportLinkStatus, declarationSourceUrl?` | 동일한 의원의 연도 간 식별에는 안정적인 ID를 사용한다. 이름이 같은 의원을 구분하며, 탈당·당적 변경 후에도 과거 명단을 재현한다. 신고서 미연결과 본인 보유 0건을 구분한다. |
 | `assetReleases/{releaseId}/reports/{reportId}` | `memberId, sourceDocumentId, sourceUrl?, sourceLocator?, revision, status` | 의원별 원문과 정정 이력을 추적한다. 명단에서 유효본을 가리키고 정정 이전 신고의 행을 중복 집계하지 않는다. |
 | `assetReleases/{releaseId}/reports/{reportId}/holdings/{rowId}` | `memberId, ownerRelation, ownerKey?, reportedStockName, stockCode?, shares?, sourceRowRef` | 원문 보유 행을 보존한다. 주식 종류·명의를 확인해 기존 종목과 연결한다. 매핑되지 않은 원문 행도 신고 상세에서 읽을 수 있다. |
 
+- 로컬 명단 스냅샷은 공개 연도와 의원 ID별로 검증한 원문 시작 쪽을 선택 필드 `declarationSourceUrl`에 저장한다. 신고 자료를 구조화하지 않은 의원은 `holdings=null, url=null`로 남긴다. 원문만 연결한 명단도 이 상태에서 조회할 수 있다.
 - 정당별 보유 종목 수는 본인 보유가 확인된 고유 종목 수, 종목별 인원은 고유 의원 수다. 같은 의원의 동일 종목 행은 수량을 합산한다. 가족분은 별도 상세에 표시한다. 공개 당시 소속을 기준으로 5개 정당과 ‘그 외·무소속’에 배치하고, 소속 미확인은 실제 무소속과 구별한다. 2025·2026 화면의 자료를 같은 방식으로 조회한다.
 - 개인 증감은 같은 의원·명의·종목에 대해 직전 공개와 이번 공개의 수량이 모두 확인될 때 계산한다. 직전 320주이고 이번에 수량이 빠졌으면 ‘이번 수량 미확인’이다. 명시된 0주는 계산에 쓸 수 있다. **정당 증감**은 각 공개 시점의 소속을 적용한 본인 보유 합계 간 차이다. 비교할 범위가 확인될 때만 제공하고 소속 의원 변동이 반영됨을 표시한다.
 - 검색은 선택한 공개 회차의 명단에서 이름 앞부분과 정당으로 조회한다. 서버는 공개 회차 게시 시 본인 보유 자료로 정당→종목, 종목→정당·의원 목록을 함께 구성할 수 있다. 처음부터 합계마다 별도 원본 문서를 만들 필요는 없다. 로고는 종목 또는 정당 키에 공통 자산을 연결하고 자료가 없을 때 기본 아이콘을 쓴다.

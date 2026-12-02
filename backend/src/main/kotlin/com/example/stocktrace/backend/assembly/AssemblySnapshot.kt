@@ -75,7 +75,7 @@ private fun decode(root: JsonObject): AssemblyReports {
         val year = annual.field("year")
         require(year.isJsonPrimitive && year.asJsonPrimitive.isNumber && year.toString().matches(Regex("[0-9]{4}")))
         val date = LocalDate.parse(annual.field("referenceDate").text())
-        val members = annual.field("members").asJsonArray.map { decodeMember(it.asJsonObject, stocks.keys, mode) }
+        val members = annual.field("members").asJsonArray.map { decodeMember(it.asJsonObject, stocks.keys, mode, year.asInt) }
         require(members.distinctBy { it.id }.size == members.size)
         AnnualReport(year.asInt, date.toString(), mode, members)
     }
@@ -84,7 +84,20 @@ private fun decode(root: JsonObject): AssemblyReports {
     return AssemblyReports(years, stocks)
 }
 
-private fun decodeMember(row: JsonObject, codes: Set<String>, mode: String): Member {
+private fun isAnnualDeclarationPage(year: Int, url: String): Boolean {
+    val (control, pages) = when (year) {
+        2025 -> "168626" to 958
+        2026 -> "187346" to 893
+        else -> return false
+    }
+    val prefix = "https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=$control&fileNum=3#page="
+    if (!url.startsWith(prefix)) return false
+    val page = url.removePrefix(prefix)
+    val number = page.toIntOrNull() ?: return false
+    return number in 1..pages && number.toString() == page
+}
+
+private fun decodeMember(row: JsonObject, codes: Set<String>, mode: String, year: Int): Member {
     val party = row.optionalText("party")
     require(party == null || party in parties)
     val holdings = row.field("holdings").takeUnless { it.isJsonNull }?.asJsonArray?.map {
@@ -107,5 +120,8 @@ private fun decodeMember(row: JsonObject, codes: Set<String>, mode: String): Mem
     } else require(url == null)
     val id = row.field("id").text()
     require('/' !in id && id != "." && id != "..")
-    return Member(id, row.field("name").text(), party, holdings, url)
+    val declaration = row.get("declarationSourceUrl")?.takeUnless { it.isJsonNull }?.text()
+    require(declaration == null || (mode == "OFFICIAL" && isAnnualDeclarationPage(year, declaration)))
+    return Member(id, row.field("name").text(), party, holdings, url,
+        declaration ?: url?.takeIf { isAnnualDeclarationPage(year, it) })
 }
