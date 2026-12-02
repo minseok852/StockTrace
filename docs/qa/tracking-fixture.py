@@ -1,14 +1,17 @@
 """Loopback-only synthetic tracking fixture. Run with Python 3; no Firebase or external traffic."""
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from collections import deque
 import json
 import sys
+import time
 from urllib.parse import urlsplit, parse_qs
 
 AS_OF = date(2026, 7, 31)
 MODES = {"figma", "zero", "missing", "unavailable", "summary-error", "list-error", "reports-error", "pages",
-         "append-error", "expired", "published"}
+         "append-error", "expired", "published", "first-delay", "append-delay"}
 mode = "figma"
+requests_seen = deque(maxlen=128)
 
 
 def report(no, day, code, name, person, role, reason, qty, delta, direction, count=1):
@@ -39,7 +42,7 @@ def records():
     if mode == "missing":
         a.update(holdingDeltaShares=None, direction="UNKNOWN", tradePreview=[], tradeRowCount=None)
         trades[0].update(deltaShares=None, changedOn=None, stockCode=None, position=None, reporterName=None)
-    if mode in {"pages","append-error","expired","published"}:
+    if mode in {"pages","append-error","expired","published","first-delay","append-delay"}:
         a.update(holdingDeltaShares=3052, tradeRowCount=2)
         trades.insert(1,trade(a,2,"OTHER","수증",7))
         for i in range(24):
@@ -52,6 +55,8 @@ def records():
 
 class Handler(BaseHTTPRequestHandler):
     def reply(self, code, body):
+        if self.path.startswith("/api/v1/"):
+            requests_seen.append({"path":self.path, "http":code, "mode":mode})
         data = json.dumps(body, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -72,7 +77,7 @@ class Handler(BaseHTTPRequestHandler):
         args = {k: v[0] for k,v in parse_qs(parts.query).items()}
         endpoint = parts.path.removeprefix("/api/v1/")
         if parts.path == "/_qa":
-            return self.reply(200, {"fixture": "tracking-qa", "mode": mode})
+            return self.reply(200, {"fixture": "tracking-qa", "mode": mode, "requests":list(requests_seen)})
         if endpoint.startswith("disclosures/"):
             reports, trades = records()
             receipt = endpoint.rsplit("/", 1)[1]
@@ -104,6 +109,8 @@ class Handler(BaseHTTPRequestHandler):
         offset=int(args.get("cursor","0"))
         direction=args.get("direction","ALL")
         kind=args.get("tradeType","ALL")
+        if (mode=="first-delay" and limit==1) or (mode=="append-delay" and offset):
+            time.sleep(8)
         if (mode=="unavailable" or (mode=="list-error" and (endpoint=="insider-trades" or direction!="ALL"))
                 or (mode=="reports-error" and endpoint=="disclosures" and direction=="ALL" and limit>1)
                 or (mode=="summary-error" and endpoint=="disclosures" and direction=="ALL")
