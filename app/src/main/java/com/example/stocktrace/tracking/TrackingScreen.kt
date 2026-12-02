@@ -6,12 +6,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,73 +40,95 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, selectFilter: (TrackingFilter) -> Unit,
                             more: () -> Unit, retry: (TrackingArea) -> Unit, openReports: () -> Unit,
-                            open: (String, Int?) -> Unit) {
+                            open: (String, Int?) -> Unit, openAssembly: () -> Unit) {
     val listState = key(state.days, state.filter) { rememberLazyListState() }
     val page = state.list.data
     val title = if (state.filter.isReport) state.filter.label + " 공시" else "거래 내역"
     val period = page?.period ?: state.summary.data?.period
     val topPadding = trackingTopPadding()
-    LazyColumn(Modifier.fillMaxSize(), state = listState,
-        contentPadding = PaddingValues(start = StockTraceLayout.pageInset, end = StockTraceLayout.pageInset,
-            top = topPadding, bottom = 20.dp)) {
-        item(key = "header") {
-            Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("StockTrace", style = StockTraceType.actionLabel, color = StockTraceColors.selectedText)
-                Text("주식 추적", Modifier.semantics { heading() },
-                    style = StockTraceType.brand.copy(fontSize = 30.sp, lineHeight = 43.sp))
-            }
-        }
-        item(key = "target") {
-            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TrackingOption("기업 임원·주요주주", true, Modifier.weight(1f), expand = true, action = null)
-                TrackingOption("국회의원", false, Modifier.weight(1f), expand = true, action = null)
-            }
-        }
-        item(key = "basis") {
-            FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("공시 접수일", style = StockTraceType.stockName.copy(fontSize = 15.sp))
-                if (period != null) Caption("마지막 완결 ${state.days}일 · " + period.to.replace('-', '.') + " 기준")
-            }
-        }
-        item(key = "period") {
-            Row(Modifier.fillMaxWidth().padding(bottom = 2.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(7, 30, 90).forEach { days ->
-                    TrackingOption("${days}일", state.days == days, Modifier.weight(1f), expand = true) { selectDays(days) }
+    key(state.days, state.filter) {
+        RecoverablePage(state.list, listState, more, { retry(TrackingArea.LIST) },
+            failureHeading = {
+                TrackingHeading()
+                TrackingTargets(false, openAssembly)
+                Text("${state.days}일 · ${state.filter.label}", style = StockTraceType.stockName)
+                if (period != null) Caption(trackingPeriod(period.from, period.to))
+            }) { loadPage ->
+            LazyColumn(Modifier.fillMaxSize(), state = listState,
+                contentPadding = PaddingValues(start = StockTraceLayout.pageInset, end = StockTraceLayout.pageInset,
+                    top = topPadding, bottom = 20.dp)) {
+                item(key = "header") {
+                    TrackingHeading(Modifier.padding(bottom = 12.dp))
                 }
-            }
-        }
-        item(key = "summary") {
-            HoldingSummary(state.summary, state.filter, selectFilter, openReports) { retry(TrackingArea.SUMMARY) }
-        }
-        item(key = "types") {
-            Column(Modifier.padding(top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("거래 유형", style = StockTraceType.actionLabel)
-                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (filter in listOf(TrackingFilter.ALL, TrackingFilter.BUY, TrackingFilter.SELL)) {
-                        val selected = state.filter == filter || (state.filter.isReport && filter == TrackingFilter.ALL)
-                        TrackingOption(filter.label, selected) { selectFilter(filter) }
+                item(key = "target") {
+                    TrackingTargets(false, openAssembly, Modifier.padding(bottom = 12.dp))
+                }
+                item(key = "basis") {
+                    FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("공시 접수일", style = StockTraceType.stockName.copy(fontSize = 15.sp))
+                        if (period != null) Caption("마지막 완결 ${state.days}일 · " + period.to.replace('-', '.') + " 기준")
                     }
                 }
+                item(key = "period") {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 2.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(7, 30, 90).forEach { days ->
+                            TrackingOption("${days}일", state.days == days, Modifier.weight(1f), expand = true) { selectDays(days) }
+                        }
+                    }
+                }
+                item(key = "summary") {
+                    HoldingSummary(state.summary, state.filter, selectFilter, openReports) { retry(TrackingArea.SUMMARY) }
+                }
+                item(key = "types") {
+                    Column(Modifier.padding(top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("거래 유형", style = StockTraceType.actionLabel)
+                        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (filter in listOf(TrackingFilter.ALL, TrackingFilter.BUY, TrackingFilter.SELL)) {
+                                val selected = state.filter == filter || (state.filter.isReport && filter == TrackingFilter.ALL)
+                                TrackingOption(filter.label, selected) { selectFilter(filter) }
+                            }
+                        }
+                    }
+                }
+                item(key = "list-title") {
+                    FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(title, Modifier.align(Alignment.CenterVertically).semantics { heading() }, style = StockTraceType.sectionTitle)
+                        if (period != null) Caption(trackingPeriod(period.from, period.to), Modifier.align(Alignment.CenterVertically))
+                    }
+                }
+                trackingRows(state.list, state.filter.isReport, loadPage, { retry(TrackingArea.LIST) }, open = open)
             }
         }
-        item(key = "list-title") {
-            FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, Modifier.align(Alignment.CenterVertically).semantics { heading() }, style = StockTraceType.sectionTitle)
-                if (period != null) Caption(trackingPeriod(period.from, period.to), Modifier.align(Alignment.CenterVertically))
-            }
-        }
-        trackingRows(state.list, state.filter.isReport, more, { retry(TrackingArea.LIST) }, open = open)
     }
 }
 
 // Keep the prototype's vertical landmarks when a device has a taller status bar.
 @Composable
-private fun trackingTopPadding(): androidx.compose.ui.unit.Dp {
+internal fun trackingTopPadding(): androidx.compose.ui.unit.Dp {
     val statusBarHeight = with(LocalDensity.current) { WindowInsets.safeDrawing.getTop(this).toDp() }
     return (52.dp - statusBarHeight).coerceIn(0.dp, 16.dp)
+}
+
+@Composable
+internal fun TrackingHeading(modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text("StockTrace", style = StockTraceType.actionLabel, color = StockTraceColors.selectedText)
+        Text("주식 추적", Modifier.semantics { heading() },
+            style = StockTraceType.brand.copy(fontSize = 30.sp, lineHeight = 43.sp))
+    }
+}
+
+@Composable
+internal fun TrackingTargets(assembly: Boolean, switchTarget: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TrackingOption("기업 임원·주요주주", !assembly, Modifier.weight(1f), expand = true,
+            action = if (assembly) switchTarget else null)
+        TrackingOption("국회의원", assembly, Modifier.weight(1f), expand = true,
+            action = if (assembly) null else switchTarget)
+    }
 }
 
 @Composable
@@ -117,16 +141,66 @@ internal fun AllReportsScreen(days: Int, summary: TrackingSummary, reports: Home
             Text("전체 공시", Modifier.semantics { heading() }, style = StockTraceType.stockName)
         }
         HorizontalDivider(color = StockTraceColors.divider)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = StockTraceLayout.pageInset,
-            end = StockTraceLayout.pageInset, top = trackingTopPadding() + 4.dp, bottom = 20.dp)) {
-            item(key = "report-period") {
-                Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("마지막 완결 ${days}일", style = StockTraceType.actionLabel, color = StockTraceColors.selectedText)
-                    Text("공시 보고서 ${summary.total.grouped()}건", style = StockTraceType.brand)
-                    Caption("접수일  " + trackingPeriod(summary.period.from, summary.period.to))
+        val scroll = rememberLazyListState()
+        RecoverablePage(reports, scroll, more, retry, failureHeading = {
+            Text("공시 보고서 ${summary.total.grouped()}건", style = StockTraceType.stateTitle)
+            Caption(trackingPeriod(summary.period.from, summary.period.to))
+        }) { loadPage ->
+            LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(start = StockTraceLayout.pageInset,
+                end = StockTraceLayout.pageInset, top = trackingTopPadding() + 4.dp, bottom = 20.dp)) {
+                item(key = "report-period") {
+                    Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("마지막 완결 ${days}일", style = StockTraceType.actionLabel, color = StockTraceColors.selectedText)
+                        Text("공시 보고서 ${summary.total.grouped()}건", style = StockTraceType.brand)
+                        Caption("접수일  " + trackingPeriod(summary.period.from, summary.period.to))
+                    }
+                }
+                trackingRows(reports, true, loadPage, retry, showHoldingChange = true) { receipt, _ -> open(receipt) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecoverablePage(section: HomeSection<TrackingPage>, scroll: LazyListState, more: () -> Unit,
+                            retry: () -> Unit, failureHeading: @Composable () -> Unit,
+                            content: @Composable (() -> Unit) -> Unit) {
+    var anchor by rememberSaveable { mutableIntStateOf(0) }
+    var offset by rememberSaveable { mutableIntStateOf(0) }
+    var recovering by rememberSaveable { mutableStateOf(false) }
+    val failure = section.failure?.takeIf { section.data?.items?.isNotEmpty() == true }
+    if (failure != null || recovering && section.loading) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(StockTraceLayout.pageInset),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { failureHeading() } }
+            item {
+                Column(Modifier.fillMaxWidth().background(StockTraceColors.card, StockTraceShapes.card).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (failure == null) TrackingLoading(nextPage = true) else {
+                        Text("다음 공시를 불러오지 못했어요", style = StockTraceType.stateTitle)
+                        Caption(if (failure.httpStatus == 410) "목록의 기준이 바뀌었어요. 첫 페이지부터 다시 확인해 주세요."
+                            else "잠시 후 다시 시도해 주세요.")
+                        Button(onClick = {
+                            if (failure.httpStatus == 410) {
+                                anchor = 0
+                                offset = 0
+                            }
+                            recovering = true
+                            retry()
+                        }, modifier = Modifier.heightIn(min = StockTraceLayout.touchTarget)) { Text("다시 불러오기") }
+                    }
                 }
             }
-            trackingRows(reports, true, more, retry, showHoldingChange = true) { receipt, _ -> open(receipt) }
+        }
+    } else {
+        content {
+            anchor = scroll.firstVisibleItemIndex
+            offset = scroll.firstVisibleItemScrollOffset
+            more()
+        }
+        if (recovering && section.failure == null) LaunchedEffect(scroll) {
+            scroll.scrollToItem(anchor, offset)
+            recovering = false
         }
     }
 }
@@ -174,7 +248,7 @@ private fun TrackingLoading(nextPage: Boolean) {
 }
 
 @Composable
-private fun TrackingOption(label: String, selected: Boolean, modifier: Modifier = Modifier, expand: Boolean = false,
+internal fun TrackingOption(label: String, selected: Boolean, modifier: Modifier = Modifier, expand: Boolean = false,
                            action: (() -> Unit)?) {
     val selection = if (action == null && selected) Modifier.semantics { this.selected = true; role = Role.Tab }
         else Modifier.selectable(selected, enabled = action != null, role = Role.Tab) { action?.invoke() }

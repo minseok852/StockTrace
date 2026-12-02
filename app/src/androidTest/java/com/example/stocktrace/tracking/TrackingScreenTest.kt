@@ -25,6 +25,30 @@ class TrackingScreenTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private val period = TrackingPeriod("2026-07-02", "2026-07-31")
 
+    @Test fun appendFailureReplacesRowsUntilTheSamePageRetrySucceeds() {
+        val trade = TrackingItem.Trade("receipt", 1, period.to, "005930", "테스트", null, null,
+            "BUY", "장내매수", period.to, 10L, null, null)
+        val page = TrackingPage(period, listOf(trade), "more")
+        val state = mutableStateOf(TrackingState(summary = HomeSection(TrackingSummary(period, 1, 1, 0, 0, 0)),
+            list = HomeSection(page)))
+        val failure = HomeFailure(503)
+        var requested = 0
+        ui.runOnUiThread {
+            ui.activity.setContent { StockTraceTheme {
+                TrackingScreen(state.value, {}, {}, { state.value = state.value.copy(list = HomeSection(page, failure = failure)) },
+                    { requested++; state.value = state.value.copy(list = HomeSection(page, loading = true)) }, {}, { _, _ -> }, {})
+            } }
+        }
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("더 보기"))
+        ui.onNodeWithText("더 보기").performClick()
+        ui.onNodeWithTag("tracking-card-receipt/1").assertDoesNotExist()
+        ui.onNodeWithText("다시 불러오기").performClick()
+        assertEquals(1, requested)
+        ui.onNodeWithTag("tracking-card-receipt/1").assertDoesNotExist()
+        ui.runOnIdle { state.value = state.value.copy(list = HomeSection(page.copy(nextCursor = null))) }
+        ui.onNodeWithTag("tracking-card-receipt/1").assertIsDisplayed()
+    }
+
     @Test fun firstViewportShowsBothTradeQuantitiesWithFullSizeControls() {
         val first = TrackingItem.Trade("report1", 1, period.to, "005930", "삼성전자", "보고자", "상무",
             "BUY", "장내매수", null, 3045L, null, null)
@@ -35,7 +59,7 @@ class TrackingScreenTest {
             ui.activity.setContent { StockTraceTheme {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
                     Box(Modifier.requiredSize(427.dp, 824.dp)) {
-                        TrackingScreen(state, {}, {}, {}, {}, {}, { _, _ -> })
+                        TrackingScreen(state, {}, {}, {}, {}, {}, { _, _ -> }, {})
                     }
                 }
             } }
@@ -83,7 +107,7 @@ class TrackingScreenTest {
         ui.runOnUiThread {
             ui.activity.setContent { StockTraceTheme {
                 TrackingScreen(state.value, { state.value = state.value.copy(days = it) },
-                    { state.value = state.value.copy(filter = it) }, {}, {}, { opened++ }, { _, _ -> })
+                    { state.value = state.value.copy(filter = it) }, {}, {}, { opened++ }, { _, _ -> }, {})
             } }
         }
         fun select(text: String) {
@@ -112,7 +136,7 @@ class TrackingScreenTest {
         ui.runOnUiThread {
             ui.activity.setContent { StockTraceTheme {
                 TrackingScreen(TrackingState(requestedPeriod = period, summary = HomeSection(failure = failure),
-                    list = HomeSection(failure = failure)), {}, {}, {}, { sections += it }, {}, { _, _ -> })
+                    list = HomeSection(failure = failure)), {}, {}, {}, { sections += it }, {}, { _, _ -> }, {})
             } }
         }
         ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("목록 다시 시도"))
