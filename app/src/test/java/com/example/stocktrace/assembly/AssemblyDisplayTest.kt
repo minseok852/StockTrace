@@ -4,6 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AssemblyDisplayTest {
+    @Test fun officialPartyMemberCountNamesItsAnnualDisclosurePopulation() {
+        val year = AssemblyYear(2026, "2025-12-31", "OFFICIAL")
+        assertEquals("당시 소속이 확인된 정기공개 신고자", year.partyMembersLabel)
+        assertEquals("소속 의원", year.copy(dataMode = "EXAMPLE").partyMembersLabel)
+    }
+
     @Test fun sourceCaptionUsesOnlyThePdfPageSuppliedInTheDownloadLink() {
         val pdf = "https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=187346&fileNum=3"
         val entry = "https://www.assembly.go.kr/portal/cnts/cntsCont/dataA.do?cntsDivCd=NAMGZN&pdfClsCd=CPR&pdfId=379837"

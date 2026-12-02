@@ -136,7 +136,7 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                     if (page.view == HoldingView.PARTY) {
                         item {
                             val count = party?.memberCount?.let { (if (year.dataMode == "EXAMPLE") "예시 " else "") + it.grouped() + "명" } ?: "인원 미확인"
-                            AssemblyRow("소속 의원", count, "assembly-party-members",
+                            AssemblyRow(year.partyMembersLabel, count, "assembly-party-members",
                                 open = if (party?.memberCount == 0) null else ({ membersExpanded = !membersExpanded }))
                         }
                         if (membersQuery != null) {
@@ -174,8 +174,14 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                             item { Note("공개 자료에서 본인 명의 보유 종목을 확인할 수 없어요.") }
                         } else if (result.items.isEmpty()) {
                             item { SectionTitle("본인 명의 보유 종목 0건") }
-                            item { Note((if (page?.view == HoldingView.PARTY) "소속 의원의 신고 자료를 모두 확인했어요.\n" else "") +
-                                "이 기준일에 보유한 국내 상장 종목이 없어요.") }
+                            item {
+                                val scope = when {
+                                    page?.view != HoldingView.PARTY -> ""
+                                    year?.dataMode == "OFFICIAL" -> "당시 이 정당 소속으로 확인된 정기공개 신고자의 자료를 모두 확인했어요.\n"
+                                    else -> "소속 의원의 신고 자료를 모두 확인했어요.\n"
+                                }
+                                Note(scope + "이 기준일에 보유한 국내 상장 종목이 없어요.")
+                            }
                         }
                         items(result.items, key = { it.stockCode }) { row ->
                             AssemblyRow(row.stockName, row.quantityLabel(page != null && !partial), "assembly-stock-${row.stockCode}",
