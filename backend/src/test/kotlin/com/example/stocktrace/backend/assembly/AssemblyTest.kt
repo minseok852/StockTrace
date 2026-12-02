@@ -15,6 +15,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AssemblyTest {
+    @Test fun exactFractionKeepsOriginalPrecisionAndLegacyWholeShares() {
+        val path = java.nio.file.Files.createTempFile("fraction", ".json")
+        val api = configuredAssemblyApi(path.toString())
+        server.createContext("/api/v1/assembly/members") { exchange -> exchange.use(api::serve) }
+        fun holding(code: String, qty: String, extra: String = "") =
+            """{"position":{"name":"표본","code":$code,"owner":"self","relationship":"SELF"},"quantity":$qty$extra}"""
+        val half = holding("\"005930\"", "null", ""","quantityExact":"10.709951"""")
+        val whole = holding("\"005930\"", "2")
+        val unknown = holding("null", "null")
+        val zero = holding("null", "0")
+        fun write(rows: List<String>) = java.nio.file.Files.writeString(path,
+            """{"stocks":{"005930":"표본"},"years":[{"year":2026,"referenceDate":"2025-12-31","mode":"OFFICIAL",
+                "members":[{"id":"qa","name":"가상","party":"other","url":"https://example.test","holdings":[${rows.joinToString(",")}]}]}]}""")
+        fun read() = get("members/qa/holdings?year=2026")["items"].asJsonArray.map { it.asJsonObject }
+        try {
+            write(listOf(half, unknown, zero))
+            val rows = read()
+            assertEquals("10.709951", rows.first()["sharesExact"]?.asString)
+            assertTrue(rows.first()["shares"].isJsonNull && rows.first()["deltaShares"].isJsonNull)
+            assertTrue(rows[1]["sharesExact"].isJsonNull && rows[1]["shares"].isJsonNull)
+            assertTrue(rows[2]["sharesExact"].isJsonNull && rows[2]["shares"].asLong == 0L)
+            write(listOf(half, whole))
+            assertEquals("12.709951", read().single()["sharesExact"].asString)
+            write(listOf(half, holding("\"005930\"", "null")))
+            assertTrue(read().single()["sharesExact"].isJsonNull)
+        } finally { java.nio.file.Files.deleteIfExists(path) }
+    }
     @Test fun officialDeclarationCanBeReadWithoutImportingHoldings() {
         val path = java.nio.file.Files.createTempFile("declaration-source", ".json")
         val api = configuredAssemblyApi(path.toString())

@@ -79,21 +79,26 @@ QUANTITY = re.compile(r"(.+?)\s+((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*주"
                       r"(?:\s*\(\s*[\d,.]+\s*주\s*(?:증가|감소)\s*\))?(?:\s+등)?\s*")
 
 
-def read_quantity(item):
+def quantity_fields(item):
     item = re.sub(r"(\d)\s*,\s*(?=\d{3})", r"\1,", item.strip())
     item = re.sub(r"감\s+소(?=\s*\))", "감소", item)
     item = re.sub(r"증\s+가(?=\s*\))", "증가", item)
     m = QUANTITY.fullmatch(item)
     if not m:
-        return item.strip(), None
+        return item.strip(), None, None
     name, quantity = m.groups()
     digits = quantity.replace(",", "")
     if "." in digits and set(digits.split(".")[1]) != {"0"}:
-        return name, None  # The server supports whole shares only.
-    return name, int(digits.split(".")[0])
+        return name, None, digits
+    return name, int(digits.split(".")[0]), None
 
 
-def positions(rows):
+def read_quantity(item):
+    name, whole, _ = quantity_fields(item)
+    return name, whole
+
+
+def position_fields(rows):
     # A long PDF cell can continue on the next page, in the middle of a name or amount.
     text = ""
     for row in rows:
@@ -104,7 +109,11 @@ def positions(rows):
         text += row.strip()
     # A comma between digits belongs to a share quantity; commas inside company names
     # are retained unless following a complete share expression.
-    return [read_quantity(item) for item in re.split(r"(?<=주),\s*|(?<=\)),\s*", text.strip()) if item]
+    return [quantity_fields(item) for item in re.split(r"(?<=주),\s*|(?<=\)),\s*", text.strip()) if item]
+
+
+def positions(rows):
+    return [(name, whole) for name, whole, _ in position_fields(rows)]
 
 
 @dataclass
@@ -122,7 +131,8 @@ def read_pdf(path, expected_count):
     roster = {}
     member = None
     edge = None
-    with pymupdf.open(path) as pdf:
+    document = pymupdf.open(stream=path, filetype="pdf") if isinstance(path, bytes) else pymupdf.open(path)
+    with document as pdf:
         for page_no, page in enumerate(pdf, start=1):
             text = page.get_text()
             header = member_header(text)
