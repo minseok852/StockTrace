@@ -35,7 +35,8 @@ internal data class TrackingDisclosure(val receiptNo: String, val filedOn: Strin
     val sourceUrl: String?)
 internal data class TrackingState(val days: Int = 30, val filter: TrackingFilter = TrackingFilter.ALL,
     val requestedPeriod: TrackingPeriod? = null, val summary: HomeSection<TrackingSummary> = HomeSection(),
-    val list: HomeSection<TrackingPage> = HomeSection(), val allReports: HomeSection<TrackingPage>? = null) {
+    val list: HomeSection<TrackingPage> = HomeSection(), val allReports: HomeSection<TrackingPage>? = null,
+    val listRevision: Int = 0) {
     val initialLookupFailed: Boolean
         get() = summary.data == null && list.data == null && summary.failure != null && list.failure != null
 }
@@ -44,6 +45,7 @@ internal data class TrackingState(val days: Int = 30, val filter: TrackingFilter
 internal interface TrackingActions {
     val state: StateFlow<TrackingState>
     fun start()
+    fun resetToDefault()
     fun selectDays(days: Int)
     fun selectFilter(filter: TrackingFilter)
     fun loadMore()

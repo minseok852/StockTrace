@@ -42,13 +42,13 @@ import kotlinx.coroutines.delay
 internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, selectFilter: (TrackingFilter) -> Unit,
                             more: () -> Unit, retry: (TrackingArea) -> Unit, openReports: () -> Unit,
                             open: (String, Int?) -> Unit, openAssembly: () -> Unit) {
-    val listState = key(state.days, state.filter) { rememberLazyListState() }
     val page = state.list.data
     val title = if (state.filter.isReport) state.filter.label + " 공시" else "거래 내역"
     val period = page?.period ?: state.summary.data?.period
     val topPadding = trackingTopPadding()
     val firstLoad = page == null && state.summary.data == null && state.summary.failure == null && state.list.failure == null
-    key(state.days, state.filter) {
+    key(state.days, state.filter, state.listRevision) {
+        val listState = rememberLazyListState()
         val delayed = delayedFirstPage(state.list)
         RecoverablePage(state.list, listState, more, { retry(TrackingArea.LIST) },
             failureHeading = {

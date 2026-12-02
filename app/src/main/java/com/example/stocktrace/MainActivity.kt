@@ -202,6 +202,7 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
                     } == tab
                     Column(Modifier.weight(1f).selectable(selected, role = Role.Tab) {
                         if (tab == Route.HOME && route == Route.HOME && state.fullSort != null) actions.closeFullList()
+                        if (tab == Route.TRACKING && route == Route.TRACKING) tracking.resetToDefault()
                         route = tab
                     }.padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)) {
