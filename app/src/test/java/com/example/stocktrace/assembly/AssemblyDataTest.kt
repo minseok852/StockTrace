@@ -18,6 +18,7 @@ class AssemblyDataTest {
     private val current = """"year":2026,"referenceDate":"2025-12-31","dataMode":"EXAMPLE""""
     private val prior = """"year":2025,"referenceDate":"2024-12-31","dataMode":"EXAMPLE""""
     private val years = """{"items":[{$current},{$prior}]}"""
+    private val gazette = "https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=187346&fileNum=3"
     private fun serve(reply: (String) -> Pair<Int, String>,
                       check: suspend (AssemblyActions, List<String>) -> Unit) = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -47,6 +48,38 @@ class AssemblyDataTest {
 
     private suspend fun AssemblyActions.finished(query: AssemblyQuery): HomeSection<AssemblyResult> =
         state.first { it.sections[query]?.loading == false }.sections.getValue(query)
+
+    @Test fun onlyLinkedOfficialDeclarationsExposeTheSuppliedGazetteAndPdfFragment() {
+        val official = current.replace("EXAMPLE", "OFFICIAL")
+        val cases = listOf(
+            Triple("official", "LINKED", "$gazette#page=17"),
+            Triple("whole", "LINKED", gazette),
+            Triple("missing", "LINKED", null),
+            Triple("foreign", "LINKED", "https://example.org/report"),
+            Triple("broken", "LINKED", "bad url"),
+            Triple("unlinked", "UNLINKED", gazette),
+            Triple("example", "LINKED", gazette)
+        )
+        serve({ path ->
+            if (path == "/assembly/years") 200 to """{"items":[{$official},{$prior}]}"""
+            else {
+                val (id, status, url) = cases.single { path.contains("/" + it.first + "/") }
+                val metadata = if (id == "example") prior else official
+                200 to """{$metadata,"memberId":"$id","name":"신고자","reportStatus":"$status","items":[],
+                    "sourceUrl":${url?.let { "\"$it\"" } ?: "null"}}"""
+            }
+        }) { a, _ ->
+            a.start()
+            a.state.first { it.year != null }
+            for ((id, _, url) in cases) {
+                if (id == "example") a.selectYear(2025)
+                val query = AssemblyQuery.Holdings(id)
+                a.load(query)
+                val holdings = a.finished(query).data as AssemblyResult.Holdings
+                assertEquals(id, if (id in setOf("official", "whole")) url else null, holdings.sourceUrl)
+            }
+        }
+    }
 
     @Test fun unavailableYearsRetryCanReturnVerifiedEmptyWithoutInventingAYear() {
         val attempts = AtomicInteger()
@@ -140,7 +173,7 @@ class AssemblyDataTest {
                 path == "/assembly/stocks/005930/parties?year=2026" -> 200 to """{$official,"stockCode":"005930","stockName":"삼성전자",
                     "coverage":"PARTIAL","holderCount":2,"shares":1920,"items":[{"partyId":"reform","partyName":"개혁신당","holderCount":1,"shares":680}]}"""
                 path.startsWith("/assembly/members/official-1/holdings?") -> 200 to """{$official,"memberId":"official-1","name":"검증",
-                    "reportStatus":"LINKED","sourceUrl":"https://example.org/report","items":[]}"""
+                    "reportStatus":"LINKED","sourceUrl":"$gazette","items":[]}"""
                 path == "/assembly/stocks?year=2026&partyId=reform&limit=20" -> 200 to """{$official,"coverage":"PARTIAL","items":[$samsung],"nextCursor":"two"}"""
                 path == "/assembly/stocks?year=2026&partyId=reform&limit=20&cursor=two" -> 200 to """{$official,"coverage":"PARTIAL","items":[$samsung,$lg],"nextCursor":null}"""
                 else -> 400 to "{}"
@@ -169,7 +202,7 @@ class AssemblyDataTest {
             val linked = a.finished(report).data as AssemblyResult.Holdings
             assertEquals("LINKED", linked.member.reportStatus)
             assertTrue(linked.items.isEmpty())
-            assertEquals("https://example.org/report", linked.sourceUrl)
+            assertEquals(gazette, linked.sourceUrl)
             assertEquals(2, paths.count { it.startsWith("/assembly/stocks?") })
         }
     }
