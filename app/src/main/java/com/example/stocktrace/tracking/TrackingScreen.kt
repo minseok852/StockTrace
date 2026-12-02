@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -25,6 +27,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.stocktrace.R
 import com.example.stocktrace.home.state.HomeFailure
 import com.example.stocktrace.home.state.HomeSection
 import com.example.stocktrace.home.ui.StockLogo
@@ -34,14 +37,13 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, selectFilter: (TrackingFilter) -> Unit,
-                            more: () -> Unit, retry: (TrackingArea) -> Unit, open: (String, Int?) -> Unit) {
+                            more: () -> Unit, retry: (TrackingArea) -> Unit, openReports: () -> Unit,
+                            open: (String, Int?) -> Unit) {
     val listState = key(state.days, state.filter) { rememberLazyListState() }
     val page = state.list.data
     val title = if (state.filter.isReport) state.filter.label + " 공시" else "거래 내역"
     val period = page?.period ?: state.summary.data?.period
-    // The prototype starts its brand 52dp from the display edge, including the status bar.
-    val statusBarHeight = with(LocalDensity.current) { WindowInsets.safeDrawing.getTop(this).toDp() }
-    val topPadding = (52.dp - statusBarHeight).coerceIn(0.dp, 16.dp)
+    val topPadding = trackingTopPadding()
     LazyColumn(Modifier.fillMaxSize(), state = listState,
         contentPadding = PaddingValues(start = StockTraceLayout.pageInset, end = StockTraceLayout.pageInset,
             top = topPadding, bottom = 20.dp)) {
@@ -73,7 +75,7 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
             }
         }
         item(key = "summary") {
-            HoldingSummary(state.summary, state.filter, selectFilter) { retry(TrackingArea.SUMMARY) }
+            HoldingSummary(state.summary, state.filter, selectFilter, openReports) { retry(TrackingArea.SUMMARY) }
         }
         item(key = "types") {
             Column(Modifier.padding(top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -94,27 +96,64 @@ internal fun TrackingScreen(state: TrackingState, selectDays: (Int) -> Unit, sel
                 if (period != null) Caption(trackingPeriod(period.from, period.to), Modifier.align(Alignment.CenterVertically))
             }
         }
-        if (page != null) {
-            if (page.items.isEmpty() && state.list.failure == null && !state.list.loading) item(key = "empty") {
-                Text(if (state.filter.isReport) "이 기간에 해당하는 공시가 없어요." else "이 기간에 해당하는 거래가 없어요.",
-                    style = StockTraceType.stateBody)
-            }
-            items(page.items, key = { it.listKey }) { row ->
-                TrackingCard(row, open)
-                Spacer(Modifier.height(16.dp))
-            }
+        trackingRows(state.list, state.filter.isReport, more, { retry(TrackingArea.LIST) }, open = open)
+    }
+}
+
+// Keep the prototype's vertical landmarks when a device has a taller status bar.
+@Composable
+private fun trackingTopPadding(): androidx.compose.ui.unit.Dp {
+    val statusBarHeight = with(LocalDensity.current) { WindowInsets.safeDrawing.getTop(this).toDp() }
+    return (52.dp - statusBarHeight).coerceIn(0.dp, 16.dp)
+}
+
+@Composable
+internal fun AllReportsScreen(days: Int, summary: TrackingSummary, reports: HomeSection<TrackingPage>,
+                              back: () -> Unit, more: () -> Unit, retry: () -> Unit, open: (String) -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            IconButton(onClick = back) { Icon(painterResource(R.drawable.stock_back), "뒤로가기", Modifier.size(20.dp)) }
+            Text("전체 공시", Modifier.semantics { heading() }, style = StockTraceType.stockName)
         }
-        item(key = "list-status") {
-            when {
-                state.list.loading || page == null && state.list.failure == null ->
-                    key(state.days, state.filter, page?.nextCursor) { TrackingLoading(nextPage = page != null) }
-                state.list.failure != null -> {
-                    val append = page != null && page.items.isNotEmpty()
-                    TrackingError(state.list.failure, if (append) "더 보기 다시 시도" else "목록 다시 시도") { retry(TrackingArea.LIST) }
+        HorizontalDivider(color = StockTraceColors.divider)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = StockTraceLayout.pageInset,
+            end = StockTraceLayout.pageInset, top = trackingTopPadding() + 4.dp, bottom = 20.dp)) {
+            item(key = "report-period") {
+                Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("마지막 완결 ${days}일", style = StockTraceType.actionLabel, color = StockTraceColors.selectedText)
+                    Text("공시 보고서 ${summary.total.grouped()}건", style = StockTraceType.brand)
+                    Caption("접수일  " + trackingPeriod(summary.period.from, summary.period.to))
                 }
-                page?.nextCursor != null -> OutlinedButton(onClick = more, modifier = Modifier.fillMaxWidth()) { Text("더 보기") }
-                page?.items?.isNotEmpty() == true -> Caption("마지막 페이지예요.")
             }
+            trackingRows(reports, true, more, retry, showHoldingChange = true) { receipt, _ -> open(receipt) }
+        }
+    }
+}
+
+private fun LazyListScope.trackingRows(section: HomeSection<TrackingPage>, reports: Boolean,
+                                       more: () -> Unit, retry: () -> Unit, showHoldingChange: Boolean = false,
+                                       open: (String, Int?) -> Unit) {
+    val page = section.data
+    if (page != null) {
+        if (page.items.isEmpty() && section.failure == null && !section.loading) item(key = "empty") {
+            Text(if (reports) "이 기간에 해당하는 공시가 없어요." else "이 기간에 해당하는 거래가 없어요.",
+                style = StockTraceType.stateBody)
+        }
+        items(page.items, key = { it.listKey }) { row ->
+            TrackingCard(row, showHoldingChange, open)
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+    item(key = "list-status") {
+        when {
+            section.loading || page == null && section.failure == null -> TrackingLoading(nextPage = page != null)
+            section.failure != null -> {
+                val append = page != null && page.items.isNotEmpty()
+                TrackingError(section.failure, if (append) "더 보기 다시 시도" else "목록 다시 시도", retry)
+            }
+            page?.nextCursor != null -> OutlinedButton(onClick = more, modifier = Modifier.fillMaxWidth()) { Text("더 보기") }
+            page?.items?.isNotEmpty() == true -> Caption("마지막 페이지예요.")
         }
     }
 }
@@ -152,15 +191,15 @@ private fun TrackingOption(label: String, selected: Boolean, modifier: Modifier 
 
 @Composable
 private fun HoldingSummary(section: HomeSection<TrackingSummary>, selected: TrackingFilter,
-                           select: (TrackingFilter) -> Unit, retry: () -> Unit) {
+                           select: (TrackingFilter) -> Unit, openReports: () -> Unit, retry: () -> Unit) {
     val data = section.data
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
             Text("보유량 변화", Modifier.weight(1f), style = StockTraceType.stockName)
-            if (data != null) TextButton(onClick = { select(TrackingFilter.ALL) },
+            if (data != null) TextButton(onClick = openReports,
                 modifier = Modifier.heightIn(min = StockTraceLayout.touchTarget), contentPadding = PaddingValues(0.dp)) {
-                Text("전체 ${data.total.grouped()}건 보기", style = StockTraceType.optionLabel.copy(fontSize = 13.sp),
+                Text("전체 공시 ${data.total.grouped()}건 보기", style = StockTraceType.optionLabel.copy(fontSize = 13.sp),
                     color = StockTraceColors.selectedText)
             }
         }
@@ -210,7 +249,7 @@ private fun Caption(text: String, modifier: Modifier = Modifier) = Text(text, mo
     style = StockTraceType.supporting.copy(fontSize = 13.sp, lineHeight = 19.sp), color = StockTraceColors.secondaryText)
 
 @Composable
-private fun TrackingCard(item: TrackingItem, open: (String, Int?) -> Unit) {
+private fun TrackingCard(item: TrackingItem, showHoldingChange: Boolean, open: (String, Int?) -> Unit) {
     val disclosure = (item as? TrackingItem.Report)?.disclosure
     val report = disclosure?.report
     val trade = item as? TrackingItem.Trade
@@ -227,13 +266,16 @@ private fun TrackingCard(item: TrackingItem, open: (String, Int?) -> Unit) {
     }
     val preview = disclosure?.tradePreview?.singleOrNull()?.takeIf { disclosure.tradeRowCount == 1 }
     val reason = trade?.reason ?: when {
+        showHoldingChange -> "직전 보고 대비"
         preview?.reason != null && preview.deltaShares == report?.holdingDeltaShares -> preview.reason
         disclosure?.tradeRowCount != null && disclosure.tradeRowCount > 1 -> "$holdingDirection · 거래 ${disclosure.tradeRowCount}행"
         else -> holdingDirection
     }
-    val quantity = if (trade?.tradeType in listOf("BUY", "SELL") && trade?.deltaShares != null)
-        trade.deltaShares.toBigDecimal().abs().grouped() + "주"
-        else trackingShares(report?.holdingDeltaShares ?: trade?.deltaShares, signed = report != null)
+    val quantity = when {
+        showHoldingChange -> holdingChangeLabel(report?.holdingDeltaShares)
+        trade?.tradeType in listOf("BUY", "SELL") && trade?.deltaShares != null -> trade.deltaShares.toBigDecimal().abs().grouped() + "주"
+        else -> trackingShares(report?.holdingDeltaShares ?: trade?.deltaShares, signed = report != null)
+    }
     val date = report?.filedOn ?: requireNotNull(trade).filedOn
     Column(Modifier.fillMaxWidth().testTag("tracking-card-" + item.listKey)
         .clickable(role = Role.Button) { open(receiptNo, trade?.rowNo) }

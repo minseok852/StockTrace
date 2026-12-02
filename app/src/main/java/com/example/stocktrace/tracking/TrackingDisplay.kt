@@ -11,6 +11,13 @@ internal fun trackingShares(quantity: Long?, signed: Boolean = false): String =
 internal fun trackingPeriod(from: String, to: String): String =
     from.replace('-', '.') + " – " + to.replace('-', '.')
 
+internal fun holdingChangeLabel(delta: Long?): String = when {
+    delta == null -> "수량 미확인"
+    delta > 0 -> delta.grouped() + "주 증가"
+    delta < 0 -> delta.toBigDecimal().abs().grouped() + "주 감소"
+    else -> "0주 변동 없음"
+}
+
 internal val TrackingFilter.label: String get() = when (this) {
     TrackingFilter.ALL -> "전체"
     TrackingFilter.BUY -> "장내매수"

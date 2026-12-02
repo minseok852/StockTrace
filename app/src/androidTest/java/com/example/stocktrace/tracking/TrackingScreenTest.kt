@@ -35,7 +35,7 @@ class TrackingScreenTest {
             ui.activity.setContent { StockTraceTheme {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
                     Box(Modifier.requiredSize(427.dp, 824.dp)) {
-                        TrackingScreen(state, {}, {}, {}, {}, { _, _ -> })
+                        TrackingScreen(state, {}, {}, {}, {}, {}, { _, _ -> })
                     }
                 }
             } }
@@ -46,7 +46,7 @@ class TrackingScreenTest {
         // The prototype places the first card 499dp below its brand and shows 807dp of content below it.
         assertTrue("첫 카드 위치: ${card.top - brand.top}", card.top - brand.top <= 507.dp)
         assertTrue("두 번째 거래 수량: ${quantity.bottom - brand.top}", quantity.bottom - brand.top <= 807.dp)
-        listOf("7일", "보유량 증가", "보유량 감소", "전체 2건 보기", "전체").forEach {
+        listOf("7일", "보유량 증가", "보유량 감소", "전체 공시 2건 보기", "전체").forEach {
             ui.onNodeWithText(it).assertHeightIsAtLeast(48.dp)
         }
     }
@@ -76,13 +76,14 @@ class TrackingScreenTest {
     }
 
     @Test fun reportBarAndTradingTypeHaveSeparateSelectionsAndDenominators() {
+        var opened = 0
         val state = mutableStateOf(TrackingState(requestedPeriod = period,
             summary = HomeSection(TrackingSummary(period, 10, 2, 1, 3, 4)),
             list = HomeSection(TrackingPage(period, emptyList(), null))))
         ui.runOnUiThread {
             ui.activity.setContent { StockTraceTheme {
                 TrackingScreen(state.value, { state.value = state.value.copy(days = it) },
-                    { state.value = state.value.copy(filter = it) }, {}, {}, { _, _ -> })
+                    { state.value = state.value.copy(filter = it) }, {}, {}, { opened++ }, { _, _ -> })
             } }
         }
         fun select(text: String) {
@@ -94,11 +95,15 @@ class TrackingScreenTest {
         ui.onNodeWithText("보유량 증가").assertIsSelected()
         select("7일")
         assertEquals(TrackingFilter.INCREASE, state.value.filter)
-        select("전체 10건 보기")
-        assertEquals(TrackingFilter.ALL, state.value.filter)
+        select("전체 공시 10건 보기")
+        assertEquals(1, opened)
+        assertEquals(TrackingFilter.INCREASE, state.value.filter)
         select("장내매도")
         assertEquals(TrackingFilter.SELL, state.value.filter)
-        ui.onNodeWithText("전체 10건 보기").assertExists()
+        select("전체")
+        select("전체 공시 10건 보기")
+        assertEquals(2, opened)
+        assertEquals(TrackingFilter.ALL, state.value.filter)
     }
 
     @Test fun coverageFailureOffersRetryAndNeverRendersAConfirmedEmptyList() {
@@ -107,7 +112,7 @@ class TrackingScreenTest {
         ui.runOnUiThread {
             ui.activity.setContent { StockTraceTheme {
                 TrackingScreen(TrackingState(requestedPeriod = period, summary = HomeSection(failure = failure),
-                    list = HomeSection(failure = failure)), {}, {}, {}, { sections += it }, { _, _ -> })
+                    list = HomeSection(failure = failure)), {}, {}, {}, { sections += it }, {}, { _, _ -> })
             } }
         }
         ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("목록 다시 시도"))

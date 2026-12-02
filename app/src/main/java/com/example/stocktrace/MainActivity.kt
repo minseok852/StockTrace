@@ -74,6 +74,7 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
     var route by rememberSaveable { mutableStateOf(Route.HOME) }
     var guide by rememberSaveable { mutableStateOf<ServiceGuide?>(null) }
     val state by actions.state.collectAsStateWithLifecycle()
+    val tracker by tracking.state.collectAsStateWithLifecycle()
     val pages = rememberSaveableStateHolder()
     var searchOrigin by rememberSaveable { mutableStateOf(Route.HOME) }
     var detailCode by rememberSaveable { mutableStateOf<String?>(null) }
@@ -85,6 +86,10 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
     val closeReceipt = {
         if (correction != null) correction = null
         else { receipt = null; receiptRow = null }
+    }
+    val closeReports = {
+        pages.removeState("tracking-all-reports")
+        tracking.closeAllReports()
     }
     val closeDetail = {
         detailCode = null
@@ -103,6 +108,7 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
     BackHandler(receipt != null || detailCode != null || route != Route.HOME) {
         when {
             receipt != null -> closeReceipt()
+            route == Route.TRACKING && tracker.allReports != null -> closeReports()
             guide != null -> guide = null
             detailCode != null -> closeDetail()
             else -> route = if (route == Route.SEARCH) searchOrigin else Route.HOME
@@ -118,6 +124,20 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
                         tracking, closeReceipt, openCorrection = { latest -> correction = latest })
                 }
                 return@Column
+            }
+            if (route == Route.TRACKING) {
+                val reports = tracker.allReports
+                val summary = tracker.summary.data
+                if (reports != null && summary != null) {
+                    pages.SaveableStateProvider("tracking-all-reports") {
+                        AllReportsScreen(tracker.days, summary, reports, closeReports,
+                            tracking::loadMoreReports, tracking::retryReports) { target ->
+                            receipt = target
+                            receiptRow = null
+                        }
+                    }
+                    return@Column
+                }
             }
             guide?.let {
                 ServiceGuideScreen(it) { guide = null }
@@ -158,9 +178,8 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
                         }
                         Route.TRACKING -> {
                             LaunchedEffect(tracking) { tracking.start() }
-                            val tracker by tracking.state.collectAsStateWithLifecycle()
                             TrackingScreen(tracker, tracking::selectDays, tracking::selectFilter, tracking::loadMore,
-                                tracking::retry) { target, row -> receipt = target; receiptRow = row }
+                                tracking::retry, tracking::openAllReports) { target, row -> receipt = target; receiptRow = row }
                         }
                     }
                 }

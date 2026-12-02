@@ -4,6 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TrackingDisplayTest {
+    @Test fun reportHoldingChangesDistinguishZeroFromMissingQuantity() {
+        assertEquals("3,045주 증가", holdingChangeLabel(3045))
+        assertEquals("1,250주 감소", holdingChangeLabel(-1250))
+        assertEquals("0주 변동 없음", holdingChangeLabel(0))
+        assertEquals("수량 미확인", holdingChangeLabel(null))
+    }
     @Test fun barsUseEveryReportIncludingUnchangedAndUnknown() {
         assertEquals(0.2f, reportFraction(2, 10), 0.00001f)
         assertEquals(0f, reportFraction(0, 0), 0f)
