@@ -84,6 +84,143 @@ class TrackingLauncherQaTest {
         return hasTestTag("tracking-card-" + receipt + if (reports) "" else "/" + row.getInt("rowNo"))
     }
 
+    @Test fun allReportsOpensOnFirstTapAndRestoresBothLists() {
+        assumeTrue(mode == "reports")
+        val origins = listOf(7 to "전체", 30 to "전체", 90 to "전체", 30 to "장내매수", 7 to "보유량 감소")
+        val cta = hasText("건 보기", substring = true) and hasClickAction()
+        val back = { instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK) }
+        launch {
+            for ((days, origin) in origins) {
+                selectDays(days)
+                choose(origin)
+                val summary = fetch("$base/disclosures?days=$days&period=LATEST_COMPLETE&limit=1")
+                val period = summary.getJSONObject("period")
+                val anchor = period.getString("to")
+                val total = grouped(summary.getJSONObject("counts").getLong("total")) + "건"
+                val resource = "$base/disclosures?days=$days&to=$anchor&direction=ALL&limit=20"
+                val first = fetch(resource)
+                val row = first.getJSONArray("items").getJSONObject(0)
+                val retained = if (origin == "장내매수" || origin == "보유량 감소") {
+                    val reportOrigin = origin == "보유량 감소"
+                    val path = if (reportOrigin) "disclosures?direction=DECREASE" else "insider-trades?tradeType=BUY"
+                    val url = "$base/$path&days=$days&to=$anchor&limit=20"
+                    val originPage = fetch(url)
+                    val next = fetch(url + "&cursor=" + originPage.getString("nextCursor"))
+                    val expected = card(next.getJSONArray("items").getJSONObject(0), reportOrigin)
+                    waitFor(card(originPage.getJSONArray("items").getJSONObject(0), reportOrigin))
+                    at(hasText("더 보기") and hasClickAction()).performClick()
+                    waitFor(expected)
+                    expected
+                } else null
+                waitFor(cta)
+                at(cta).assert(hasText(total, substring = true))
+                val buttonBounds = ui.onNode(cta).getUnclippedBoundsInRoot()
+                ui.onNode(cta).performClick()
+                ui.waitForIdle()
+                ui.onNodeWithText("전체 공시").assertIsDisplayed()
+                val firstCard = card(row, true)
+                waitFor(firstCard)
+                at(firstCard).assert(hasText(row.getString("companyName"), substring = true))
+                list.performScrollToIndex(0)
+                ui.onNodeWithText("공시 보고서 " + total).assertIsDisplayed()
+                ui.onNodeWithText("마지막 완결 ${days}일").assertIsDisplayed()
+                ui.onNodeWithText(period.getString("from").replace('-', '.') + " – " + anchor.replace('-', '.'), substring = true).assertIsDisplayed()
+                capture("$days-$origin-first")
+                val second = fetch(resource + "&cursor=" + first.getString("nextCursor"))
+                at(hasText("더 보기") and hasClickAction()).performClick()
+                val secondRow = second.getJSONArray("items").getJSONObject(0)
+                val secondCard = card(secondRow, true)
+                waitFor(secondCard)
+                val reportBounds = at(secondCard).getUnclippedBoundsInRoot()
+                ui.onNode(secondCard).performClick()
+                ui.onNodeWithText("공시 상세").assertIsDisplayed()
+                waitFor(hasText(secondRow.getString("receiptNo")))
+                back()
+                ui.onNodeWithText("전체 공시").assertIsDisplayed()
+                ui.onNode(secondCard).assertIsDisplayed()
+                assertEquals(reportBounds, ui.onNode(secondCard).getUnclippedBoundsInRoot())
+                if (days == 30 && origin == "장내매수") capture("page-two-return")
+                back()
+                ui.onNode(cta).assertIsDisplayed()
+                assertEquals(buttonBounds, ui.onNode(cta).getUnclippedBoundsInRoot())
+                at(option(origin)).assertIsSelected()
+                at(option("${days}일")).assertIsSelected()
+                if (retained != null) at(retained).assertIsDisplayed()
+                at(cta).performClick()
+                ui.onNodeWithText("전체 공시").assertIsDisplayed()
+                ui.waitUntil(15000) { ui.onAllNodes(firstCard).fetchSemanticsNodes().isNotEmpty() }
+                ui.onNode(firstCard).assertIsDisplayed()
+                back()
+            }
+        }
+    }
+
+    @Test fun everyFigmaOriginOpensTheFullReportList() {
+        assumeTrue(mode == "report-figma")
+        fixture("figma")
+        launch {
+            for (days in listOf(7,30,90)) {
+                selectDays(days)
+                val total = if (days == 7) 2 else 3
+                for ((key, label) in options) {
+                    choose(label)
+                    val button = hasText("전체 공시 ${total}건 보기")
+                    waitFor(button)
+                    at(button).performClick()
+                    ui.onNodeWithText("전체 공시").assertIsDisplayed()
+                    ui.onNodeWithText("공시 보고서 ${total}건").assertIsDisplayed()
+                    val first = hasTestTag("tracking-card-20260731002365")
+                    waitFor(first)
+                    at(first).assert(hasText("3,045주 증가"))
+                    at(hasTestTag("tracking-card-20260729002298")).assert(hasText("1,250주 감소"))
+                    if (days != 7) at(hasTestTag("tracking-card-20260712000001")).assert(hasText("500주 증가"))
+                    list.performScrollToIndex(0)
+                    if (key == "ALL") capture("$days-first")
+                    ui.onNodeWithContentDescription("뒤로가기").performClick()
+                    at(option(label)).assertIsSelected()
+                }
+            }
+        }
+    }
+
+    @Test fun allReportsDistinguishesEmptyFromFailureAndRetriesTheSamePage() {
+        assumeTrue(mode == "report-states")
+        fixture("zero")
+        launch {
+            val back = { ui.onNodeWithContentDescription("뒤로가기").performClick() }
+            waitFor(hasText("전체 공시 0건 보기"))
+            at(hasText("전체 공시 0건 보기")).performClick()
+            waitFor(hasText("이 기간에 해당하는 공시가 없어요."))
+            back()
+            fixture("figma")
+            selectDays(7)
+            waitFor(hasText("전체 공시 2건 보기"))
+            fixture("reports-error")
+            at(hasText("전체 공시 2건 보기")).performClick()
+            waitFor(hasText("목록 다시 시도"))
+            ui.onNodeWithText("이 기간에 해당하는 공시가 없어요.").assertDoesNotExist()
+            fixture("figma")
+            at(hasText("목록 다시 시도")).performClick()
+            val first = hasTestTag("tracking-card-20260731002365")
+            waitFor(first)
+            back()
+            fixture("pages")
+            selectDays(30)
+            waitFor(hasText("전체 공시 27건 보기"))
+            at(hasText("전체 공시 27건 보기")).performClick()
+            waitFor(first)
+            fixture("append-error")
+            at(hasText("더 보기") and hasClickAction()).performClick()
+            waitFor(hasText("더 보기 다시 시도"))
+            at(first).assertExists()
+            fixture("pages")
+            at(hasText("더 보기 다시 시도")).performClick()
+            waitFor(hasTestTag("tracking-card-20260712000001"))
+            back()
+            at(option("30일")).assertIsSelected()
+        }
+    }
+
     @Test fun periodsAndFiltersMatchTheirPublicResponses() {
         assumeTrue(mode in setOf("figma", "live", "narrow"))
         if (mode != "live") fixture("figma")
@@ -106,7 +243,7 @@ class TrackingLauncherQaTest {
                     assertEquals(period.getString("from"), page.getJSONObject("period").getString("from"))
                     assertEquals(end, page.getJSONObject("period").getString("to"))
                     val rows = page.getJSONArray("items")
-                    val totalLabel = "전체 " + grouped(counts.getLong("total")) + "건 보기"
+                    val totalLabel = "전체 공시 " + grouped(counts.getLong("total")) + "건 보기"
                     waitFor(hasText(totalLabel))
                     val dottedEnd = end.replace('-', '.')
                     at(hasText("마지막 완결 ${days}일 · $dottedEnd 기준")).assertIsDisplayed()
@@ -152,7 +289,7 @@ class TrackingLauncherQaTest {
         fixture("zero")
         launch {
             waitFor(hasText("이 기간에 해당하는 거래가 없어요."))
-            at(hasText("전체 0건 보기")).assertIsDisplayed()
+            at(hasText("전체 공시 0건 보기")).assertIsDisplayed()
             capture("empty")
             fixture("missing")
             selectDays(7)
@@ -161,7 +298,7 @@ class TrackingLauncherQaTest {
             fixture("list-error")
             choose("장내매도")
             waitFor(hasText("목록 다시 시도"))
-            at(hasText("전체 2건 보기")).assertIsDisplayed()
+            at(hasText("전체 공시 2건 보기")).assertIsDisplayed()
             capture("list-error")
             fixture("figma")
             at(hasText("목록 다시 시도")).performClick()
@@ -174,12 +311,12 @@ class TrackingLauncherQaTest {
             waitFor(hasTestTag("tracking-card-20260729002298/1"))
             fixture("figma")
             at(hasText("요약 다시 시도")).performClick()
-            waitFor(hasText("전체 3건 보기"))
+            waitFor(hasText("전체 공시 3건 보기"))
             fixture("unavailable")
             selectDays(30)
             waitFor(hasText("목록 다시 시도"))
             at(hasText("요약 다시 시도")).assertIsDisplayed()
-            ui.onNodeWithText("전체 0건 보기").assertDoesNotExist()
+            ui.onNodeWithText("전체 공시 0건 보기").assertDoesNotExist()
             capture("no-complete-window")
         }
     }
@@ -188,7 +325,7 @@ class TrackingLauncherQaTest {
         assumeTrue(mode=="pages")
         fixture("pages")
         launch {
-            waitFor(hasText("전체 27건 보기"))
+            waitFor(hasText("전체 공시 27건 보기"))
             val initial = hasTestTag("tracking-card-20260731002365/1")
             waitFor(initial)
             at(initial).assert(hasText("3,045주", substring = true))

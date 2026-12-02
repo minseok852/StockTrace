@@ -58,9 +58,9 @@ adb -s emulator-5554 shell am instrument -w -e class com.example.stocktrace.trac
 - 실수집본 30일 장내매수에서 ‘더 보기’를 눌러 두 번째 페이지의 포스코퓨처엠 접수 `20261201000317` 원문 7행을 열었다. 실제 Chrome이 받은 URL이 해당 접수의 공식 링크와 일치했다. 시스템 뒤로를 두 번 누른 뒤 선택 종목 카드 좌표, 30일, 장내매수, 두 번째 페이지가 모두 유지됐다. [공식 접수 원문](https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261201000317)
 - 가로 320dp·글꼴 1.5에서 30일 보유 증가와 매수 거래를 각각 선택하고 스크롤했다. 보고서 및 거래 카드가 좌우 경계 안에 들어왔고, 날짜와 수량, 필터, 하단 내비게이션을 읽을 수 있었다. [큰 글꼴과 좁은 폭](tracking-frames/large-type.jpg)
 
-## 재현 및 시연 설치본
+## 최초 추적 시연의 검증 이력
 
-제품 `b2b80ac`, Android 데이터 `401a51c`, 서버 `2759b5d`, QA 통합 기준 `b450263`. 일반 디버그 APK는 `build/tracking-qa/stocktrace-tracking-demo.apk`이며 SHA-256은 `79800d611c3ef0a2b4299f42aae99c5798a5eccd1ac8adb6805d8cb6ec22dad0`이다. Android에 설치된 base.apk와 파일 해시를 독립 비교했다. 정상 런처에서 주식 추적의 30일 전체 상태로 인계했다. Pixel에는 기존 18767 연결과 새 18778 연결, 기본 1280×2856·480dpi·글꼴 1.0을 유지한다. 운영 로그인과 관심 데이터 쓰기는 수행하지 않았다. 국회의원 전환은 이번 기업 추적 범위에서 비활성이다.
+제품 `b2b80ac`, Android 데이터 `401a51c`, 서버 `2759b5d`, QA 통합 기준 `b450263`. 당시 일반 디버그 APK의 SHA-256은 `79800d611c3ef0a2b4299f42aae99c5798a5eccd1ac8adb6805d8cb6ec22dad0`이다. Android에 설치된 base.apk와 파일 해시를 독립 비교했다. 당시에는 30일 전체 거래 상태로 시연했다. 아래의 전체 공시 개정본이 현 설치본이다. Pixel에는 기존 18767 연결과 새 18778 연결, 기본 1280×2856·480dpi·글꼴 1.0을 유지한다. 운영 로그인과 관심 데이터 쓰기는 수행하지 않았다. 국회의원 전환은 이번 기업 추적 범위에서 비활성이다.
 
 아래 계측은 Android SDK가 설치된 Windows 환경에서 실행한다. 18778에는 원문 수집본을 올린 해당 서버가 필요하다. 대역은 별도 터미널에서 `python docs/qa/tracking-fixture.py 18872`로 기동한다. 실행기는 각 시험의 기기 포트를 실서버 또는 대역으로 연결하고 완료 후 실서버로 복원한다.
 
@@ -73,4 +73,32 @@ adb -s emulator-5554 install -r app/build/outputs/apk/androidTest/debug/app-debu
 python docs/qa/tracking-device.py api smoke figma live states pages source source-page narrow
 adb -s emulator-5554 shell am start -n com.example.stocktrace.test/com.example.stocktrace.tracking.DartQaBrowser --es receipt 20261201000422
 ```
+
+## 전체 공시 목록 개정 검증
+
+기존 설치본에서 7일 전체의 ‘전체 332건 보기’를 실제로 탭했다. 탭 전후 앱에 보이는 텍스트와 좌표가 모두 같았고, 런처 회귀 시험은 ‘전체 공시’ 제목을 찾지 못해 실패했다. 개정본은 ‘전체 공시 N건 보기’로 독립 보고서 목록을 연다. 거래 유형의 ‘전체’는 원문 거래 행을 연다. [승인 시안](https://www.figma.com/design/vffh5rjHdioDiQrClJd0XX/StockTrace?node-id=287-3905)
+
+18778의 고정 종료일과 `direction=ALL`, 20건 페이지를 이용해 마지막 커서까지 받았다. 서로 다른 접수번호 수와 증가·감소·무변동·미확인 각각의 수가 같은 기간의 요약과 일치했다. 30일에는 공시 보고서 1,349건에 거래 행 3,707개가 있었다.
+
+| 기간 | 접수일 | 20건씩 조회한 페이지 | 고유 보고서 | 무변동 / 수량 미확인 | 전체 거래 행 | Figma / 시안 입력 / 실제 Pixel |
+|---|---|---:|---:|---:|---:|---|
+| 7일 | 2026.11.26–12.02 | 17 | 332 | 2 / 113 | 969 | [287:3806](tracking-frames/287-3806.jpg) |
+| 30일 | 2026.11.03–12.02 | 68 | 1,349 | 16 / 384 | 3,707 | [287:3905](tracking-frames/287-3905.jpg) |
+| 90일 | 2026.09.04–12.02 | 174 | 3,464 | 40 / 770 | 12,949 | [287:4019](tracking-frames/287-4019.jpg) |
+
+실서버에서는 7·30·90일 전체 거래, 30일 장내매수, 7일 보유 감소에서 검사했다. 각각 첫 탭으로 같은 기간의 전체 보고서 화면을 열었다. 2페이지의 보고서를 누른 뒤 상세에 표시된 접수번호를 원 응답과 대조했다. 30일의 21번째 보고서는 삼성전자 `20261201000315`였다. 시스템 뒤로로 돌아온 보고서 카드의 좌표가 같았고, 다시 뒤로를 눌렀을 때 기존 추적 버튼 좌표·선택 기간·필터도 같았다. 매수·감소에서는 부모 쪽 2페이지를 먼저 불러와 복귀 후에도 같은 행이 유지되는지 확인했다. 전체 목록을 다시 열면 첫 보고서부터 보였다.
+
+고정 입력에서는 세 기간의 다섯 필터에서 각각 첫 탭과 화면 뒤로 버튼을 검증했다. 30일 시안의 3,045주 증가·1,250주 감소·500주 증가가 앱과 일치했다. 조회 성공 0건은 빈 목록으로, 첫 페이지 503은 재시도로 표시됐다. 추가 페이지 503에서는 기존 첫 행이 남았고 재시도 후 마지막 보고서까지 열렸다. 이 세 오류·경계 조건은 격리 대역으로 재현했다.
+
+427dp의 30일 첫 카드 윗선은 Figma y220dp, Pixel y218dp였다. 제목 바 구분선은 각각 y90dp, y106dp였다. 실제 시스템 상태바가 차지하는 높이가 다르다. 시안 입력에서 마지막 페이지 안내와 가상 기업의 기본 로고가 추가로 보였다. 원문에 보유량 변화가 없는 자료와 0주가 확인된 자료는 분리해 집계했다.
+
+**현 시연 설치본**은 UI `2feb94f`, Android 데이터 `202175a`, 서버 `2759b5d`다. 일반 APK 경로는 `build/tracking-qa/stocktrace-tracking-demo.apk`이고 SHA-256은 `db5bf98c97e9b1d125f53a396e8d07204cdc825af7c633e3e2837ca8c985b428`이다. 기존 앱에 `adb install -r`를 사용했다. 개인 계정의 로그인과 관심 쓰기는 수행하지 않았다. 새 APK로 앱 JVM 51건, 기기 기본·UI 계측 5건과 후속 런처 시험 3건이 통과했다. 최종 정상 런처에서는 실서버 연결로 7일 목록을 열었다가 돌아와 **30일 전체 공시 · 1,349건**을 열어 인계했다.
+
+```powershell
+adb -s emulator-5554 reverse tcp:18778 tcp:18778
+adb -s emulator-5554 install -r build/tracking-qa/stocktrace-tracking-demo.apk
+python docs/qa/tracking-device.py api reports report-figma report-states smoke
+```
+
+대역은 위 재현 절차와 같이 18872에서 기동한다. 공개 응답·모드별 기기 로그·최종 런처 캡처와 해시는 각각 `build/tracking-qa/public-api.json`, `reports.log`, `report-figma.log`, `report-states.log`, `reports-handoff.png`, `reports-handoff.json`에 남겼다.
 

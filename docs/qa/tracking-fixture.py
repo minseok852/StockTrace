@@ -6,7 +6,7 @@ import sys
 from urllib.parse import urlsplit, parse_qs
 
 AS_OF = date(2026, 7, 31)
-MODES = {"figma", "zero", "missing", "unavailable", "summary-error", "list-error", "pages",
+MODES = {"figma", "zero", "missing", "unavailable", "summary-error", "list-error", "reports-error", "pages",
          "append-error", "expired", "published"}
 mode = "figma"
 
@@ -105,6 +105,7 @@ class Handler(BaseHTTPRequestHandler):
         direction=args.get("direction","ALL")
         kind=args.get("tradeType","ALL")
         if (mode=="unavailable" or (mode=="list-error" and (endpoint=="insider-trades" or direction!="ALL"))
+                or (mode=="reports-error" and endpoint=="disclosures" and direction=="ALL" and limit>1)
                 or (mode=="summary-error" and endpoint=="disclosures" and direction=="ALL")
                 or (mode=="append-error" and offset)):
             return self.reply(503, {"code":"SERVICE_UNAVAILABLE","message":"해당 범위의 공시 자료를 준비 중입니다."})

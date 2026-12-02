@@ -21,6 +21,9 @@ METHODS = {
     "pages": "pageRetryAndDetailReturnKeepReportFilterAndPosition",
     "source": "realTradeOpensItsFiledDocumentAndReturnsToTheSameCard",
     "source-page": "realTradeOpensItsFiledDocumentAndReturnsToTheSameCard",
+    "reports": "allReportsOpensOnFirstTapAndRestoresBothLists",
+    "report-figma": "everyFigmaOriginOpensTheFullReportList",
+    "report-states": "allReportsDistinguishesEmptyFromFailureAndRetriesTheSamePage",
 }
 OUT = Path("build/tracking-qa")
 ADB = Path(os.environ.get("ANDROID_HOME", Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk")) / "platform-tools/adb.exe"
@@ -67,6 +70,25 @@ def public_pages():
             if not cursor:
                 break
         sample.update(tradeRows=len(seen),receiptsWithTradeRows=len(receipts),tradeTypes=types)
+        report_ids = set()
+        directions = dict(increase=0, decrease=0, unchanged=0, unknown=0)
+        page_count = 0
+        cursor = None
+        while True:
+            path = f"disclosures?direction=ALL&days={days}&to={cutoff}&limit=20"
+            batch = get(path + ("&cursor="+quote(cursor) if cursor else ""))
+            assert batch["counts"] == summary["counts"] and batch["period"] == summary["period"]
+            for report in batch["items"]:
+                assert report["receiptNo"] not in report_ids
+                assert summary["period"]["from"] <= report["filedOn"] <= cutoff
+                report_ids.add(report["receiptNo"])
+                directions[report["direction"].lower()] += 1
+            page_count += 1
+            cursor = batch["nextCursor"]
+            if not cursor:
+                break
+        assert dict(total=len(report_ids), **directions) == summary["counts"]
+        sample.update(reportPages=page_count, uniqueReports=len(report_ids), directions=directions)
         result[days] = sample
     (OUT / "public-api.json").write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")
 
@@ -74,7 +96,7 @@ def public_pages():
 def run(mode):
     model = adb("emu","avd","name").splitlines()[0]
     assert model == "Pixel_10_Pro", model
-    local = 18778 if mode in {"live","source","source-page","smoke"} else 18872
+    local = 18778 if mode in {"live","source","source-page","smoke","reports"} else 18872
     adb("reverse","tcp:18778","tcp:" + str(local))
     original = {}
     try:
