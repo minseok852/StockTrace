@@ -7,7 +7,7 @@ import java.math.BigDecimal
 import kotlinx.coroutines.flow.StateFlow
 
 internal enum class TrackingFilter { ALL, BUY, SELL, INCREASE, DECREASE }
-internal enum class TrackingArea { SUMMARY, LIST }
+internal enum class TrackingArea { SUMMARY, LIST, INITIAL }
 
 internal data class TrackingPeriod(val from: String, val to: String)
 internal data class TrackingSummary(val period: TrackingPeriod, val total: Int, val increase: Int,
@@ -35,7 +35,10 @@ internal data class TrackingDisclosure(val receiptNo: String, val filedOn: Strin
     val sourceUrl: String?)
 internal data class TrackingState(val days: Int = 30, val filter: TrackingFilter = TrackingFilter.ALL,
     val requestedPeriod: TrackingPeriod? = null, val summary: HomeSection<TrackingSummary> = HomeSection(),
-    val list: HomeSection<TrackingPage> = HomeSection(), val allReports: HomeSection<TrackingPage>? = null)
+    val list: HomeSection<TrackingPage> = HomeSection(), val allReports: HomeSection<TrackingPage>? = null) {
+    val initialLookupFailed: Boolean
+        get() = summary.data == null && list.data == null && summary.failure != null && list.failure != null
+}
 
 /** Called on the UI thread. The owning scope controls the lifetime of the requests. */
 internal interface TrackingActions {

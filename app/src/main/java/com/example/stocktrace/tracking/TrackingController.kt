@@ -1,10 +1,8 @@
 package com.example.stocktrace.tracking
 
 import com.example.stocktrace.account.AccountStocks
-import com.example.stocktrace.home.data.StatusException
-import com.example.stocktrace.home.state.HomeFailure
+import com.example.stocktrace.home.data.requestFailure
 import com.example.stocktrace.home.state.HomeSection
-import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -86,7 +84,7 @@ private class TrackingController(private val api: TrackingRepository, private va
                 throw cancelled
             } catch (e: Exception) {
                 ensureActive()
-                current = current.copy(summary = current.summary.copy(loading = false, failure = e.failure()))
+                current = current.copy(summary = current.summary.copy(loading = false, failure = e.requestFailure()))
             }
             // If the report count failed, the trade endpoint can still establish its verified window.
             if (current.list.data == null && !current.list.loading && current.list.failure == null) firstPage()
@@ -96,6 +94,7 @@ private class TrackingController(private val api: TrackingRepository, private va
     override fun retry(area: TrackingArea) {
         if (current.requestedPeriod == null) return start()
         when (area) {
+            TrackingArea.INITIAL -> if (current.initialLookupFailed) begin(current.days)
             TrackingArea.SUMMARY -> if (current.summary.failure != null) summary()
             TrackingArea.LIST -> {
                 val error = current.list.failure ?: return
@@ -177,14 +176,14 @@ private class TrackingController(private val api: TrackingRepository, private va
                 ensureActive()
                 val page = if (cursor != null) {
                     require(previous != null && next.period == previous.period && next.nextCursor != cursor)
-                    next.copy(items = previous.items + next.items)
+                    next.copy(items = (previous.items + next.items).distinctBy { it.listKey })
                 } else next
                 publish(HomeSection(data = page), null)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
                 ensureActive()
-                publish(section.copy(loading = false, failure = e.failure()), cursor)
+                publish(section.copy(loading = false, failure = e.requestFailure()), cursor)
             }
         }
     }
@@ -199,10 +198,4 @@ private fun requestedWindow(days: Int): TrackingPeriod {
     val end = date.format(calendar.time)
     calendar.add(Calendar.DATE, 1 - days)
     return TrackingPeriod(date.format(calendar.time), end)
-}
-
-private fun Exception.failure() = when (this) {
-    is StatusException -> HomeFailure(status, code)
-    is IOException -> HomeFailure(code = "NETWORK_ERROR")
-    else -> HomeFailure(code = "INVALID_RESPONSE")
 }

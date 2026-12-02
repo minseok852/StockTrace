@@ -152,6 +152,8 @@ try {
 
 갱신할 때는 새 파일을 완성한 후 같은 경로에 원자적으로 교체한다. 서버는 파일 속성이 달라질 때 다시 검증한다. 파일이 없거나 스키마가 잘못되면 `GET /api/v1/assembly/years`가 503을 반환하고, 유효한 파일이 복구되면 서버 재시작 없이 200이 된다.
 
+양년 공식 PDF 직접 추출과 기존 응답의 오집계 검증에 사용한 로컬 생성 도구·입력 명세·테스트 명령은 [검증 기록](../docs/api/assembly-data-check.md)에 있다. 이 검증에서 `OFFICIAL`은 원자료 모드를 나타낸다. 실제 시연에 연결하려면 시연 용도의 이용 범위를 별도로 확인한다.
+
 ## 상세 조회 기록과 공개 조회순
 
 JDK 21로 프로젝트 루트에서 `./gradlew -p backend installDist`를 실행한다. Windows 설치본은 `backend/build/install/stocktrace-backend/bin/stocktrace-backend.bat`이다. 서버의 `GOOGLE_CLOUD_PROJECT`를 앱의 Firebase 프로젝트 ID로 지정하고 Application Default Credentials를 설정한다. 서비스 계정 파일을 사용할 때는 저장소 밖에 두고 `GOOGLE_APPLICATION_CREDENTIALS`에 경로를 설정한다. `STOCK_VIEWS_PATH`에는 재시작 후에도 유지되는 쓰기 가능한 SQLite 파일의 절대 경로를 지정한다. 서버 인스턴스 하나가 해당 파일을 관리한다. 관심 종목은 Firestore에서 읽고 상세 진입 기록은 이 로컬 SQLite 파일에 저장한다.

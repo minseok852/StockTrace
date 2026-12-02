@@ -1,0 +1,60 @@
+package com.example.stocktrace.assembly
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class AssemblyDisplayTest {
+    @Test fun declarationBadgeIsVisibleOnlyForOfficialData() {
+        assertEquals(null, assemblyModeBadge("EXAMPLE"))
+        assertEquals(null, assemblyModeBadge(null))
+        assertEquals("공식 자료", assemblyModeBadge("OFFICIAL"))
+    }
+
+    @Test fun officialPartyMemberCountNamesItsAnnualDisclosurePopulation() {
+        val year = AssemblyYear(2026, "2025-12-31", "OFFICIAL")
+        assertEquals("당시 소속이 확인된 정기공개 신고자", year.partyMembersLabel)
+        assertEquals("소속 의원", year.copy(dataMode = "EXAMPLE").partyMembersLabel)
+    }
+
+    @Test fun sourceCaptionUsesOnlyThePdfPageSuppliedInTheDownloadLink() {
+        val pdf = "https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=187346&fileNum=3"
+        val entry = "https://www.assembly.go.kr/portal/cnts/cntsCont/dataA.do?cntsDivCd=NAMGZN&pdfClsCd=CPR&pdfId=379837"
+        assertEquals(pdf, verifiedDeclarationSource("OFFICIAL", "LINKED", pdf))
+        assertEquals(entry, verifiedDeclarationSource("OFFICIAL", "LINKED", entry))
+        assertEquals(17, gazettePdfPage("$pdf#page=17"))
+        listOf(pdf, "$pdf#page=0", "$pdf#section=17", "$entry#page=17").forEach {
+            assertEquals(null, gazettePdfPage(it))
+        }
+        listOf(pdf.replace("https://", "http://"), pdf.replace("lnp.nanet.go.kr", "lnp.nanet.go.kr.example.org"),
+            pdf.replace("lnp.nanet.go.kr", "other@lnp.nanet.go.kr"), pdf.replace("fileNum=3", "fileNum=")).forEach {
+            assertEquals(null, verifiedDeclarationSource("OFFICIAL", "LINKED", it))
+        }
+    }
+
+    @Test fun declarationKeepsUnknownCurrentAndKnownPreviousWithoutInventingChanges() {
+        val unknown = DeclaredHolding(null, "종목", "SELF", 320, null, null, "UNKNOWN")
+        assertEquals("수량 미확인", unknown.amountLabel())
+        assertEquals("직전 320주", unknown.historyLabel())
+        val family = unknown.copy(relationship = "SPOUSE", previousShares = null, shares = 80)
+        assertEquals("80주", family.amountLabel())
+        assertEquals("비교 자료 없음", family.historyLabel())
+        val compared = unknown.copy(previousShares = 1000, shares = 1240, deltaShares = 240, comparisonStatus = "INCREASE")
+        assertEquals("240주 증가", compared.amountLabel())
+        assertEquals("1,000주 → 1,240주", compared.historyLabel())
+    }
+
+    @Test fun partyCountDistinguishesVerifiedZeroPartialCountsAndMissingRecords() {
+        fun label(count: Int?, coverage: String) =
+            AssemblyParty("p", "정당", 1, 1, count, coverage).stockCountLabel()
+        assertEquals("0종목", label(0, "COMPLETE"))
+        assertEquals("2종목 · 일부 자료", label(2, "PARTIAL"))
+        assertEquals("보유 자료 미확인", label(null, "UNAVAILABLE"))
+    }
+
+    @Test fun shareChangesUseOnlyTheReportedDifference() {
+        val row = AssemblyStock("005930", "테스트", 2, 1920, null, null)
+        assertEquals("2명 · 1,920주", row.quantityLabel(showChange = false))
+        assertEquals("2명 · 1,920주 · 증감 미확인", row.quantityLabel(showChange = true))
+        assertEquals("2명 · 1,920주 · 0주 변동 없음", row.copy(deltaShares = 0).quantityLabel(true))
+    }
+}

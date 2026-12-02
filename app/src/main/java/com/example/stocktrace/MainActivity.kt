@@ -32,6 +32,9 @@ import com.example.stocktrace.account.FavoritesDestination
 import com.example.stocktrace.account.LocalOpenServiceGuide
 import com.example.stocktrace.account.ServiceGuide
 import com.example.stocktrace.account.ServiceGuideScreen
+import com.example.stocktrace.assembly.AssemblyActions
+import com.example.stocktrace.assembly.AssemblyScreen
+import com.example.stocktrace.assembly.createAssemblyActions
 import com.example.stocktrace.detail.StockDetailActions
 import com.example.stocktrace.detail.createStockDetailActions
 import com.example.stocktrace.home.data.createHomeActions
@@ -50,7 +53,7 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.LTGRAY)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         val model = ViewModelProvider(this)[HomeViewModel::class.java]
-        setContent { StockTraceTheme { StockTraceApp(this, model.actions, model.search, model.detail, model.tracking) } }
+        setContent { StockTraceTheme { StockTraceApp(this, model.actions, model.search, model.detail, model.tracking, model.assembly) } }
     }
 }
 
@@ -60,17 +63,18 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     internal val search = createStockSearchActions(stocks, viewModelScope)
     internal val detail = createStockDetailActions(stocks, viewModelScope)
     internal val tracking = createTrackingActions(stocks, viewModelScope)
+    internal val assembly = createAssemblyActions(stocks, viewModelScope)
 }
 
 private enum class Route(val label: String, val icon: Int) {
     HOME("홈", R.drawable.stock_home), TRACKING("주식 추적", R.drawable.stock_tracking),
     FAVORITES("관심 종목", R.drawable.stock_favorites), MY("마이", R.drawable.stock_my),
-    SEARCH("종목 검색", R.drawable.stock_search)
+    SEARCH("종목 검색", R.drawable.stock_search), ASSEMBLY("국회의원", R.drawable.stock_tracking)
 }
 
 @Composable
 private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: StockSearchActions, detail: StockDetailActions,
-                          tracking: TrackingActions) {
+                          tracking: TrackingActions, assembly: AssemblyActions) {
     var route by rememberSaveable { mutableStateOf(Route.HOME) }
     var guide by rememberSaveable { mutableStateOf<ServiceGuide?>(null) }
     val state by actions.state.collectAsStateWithLifecycle()
@@ -104,13 +108,15 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
         route = Route.SEARCH
     }
     val destinations = HomeDestinations(search = enterSearch, stock = { detailCode = it },
-        insider = { code, side, to -> detailSide = side; detailTo = to; detailCode = code })
+        insider = { code, side, to -> detailSide = side; detailTo = to; detailCode = code },
+        disclosure = { target -> receipt = target; receiptRow = null })
     BackHandler(receipt != null || detailCode != null || route != Route.HOME) {
         when {
             receipt != null -> closeReceipt()
             route == Route.TRACKING && tracker.allReports != null -> closeReports()
             guide != null -> guide = null
             detailCode != null -> closeDetail()
+            route == Route.ASSEMBLY -> route = Route.TRACKING
             else -> route = if (route == Route.SEARCH) searchOrigin else Route.HOME
         }
     }
@@ -179,15 +185,21 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
                         Route.TRACKING -> {
                             LaunchedEffect(tracking) { tracking.start() }
                             TrackingScreen(tracker, tracking::selectDays, tracking::selectFilter, tracking::loadMore,
-                                tracking::retry, tracking::openAllReports) { target, row -> receipt = target; receiptRow = row }
+                                tracking::retry, tracking::openAllReports, { target, row -> receipt = target; receiptRow = row },
+                                openAssembly = { route = Route.ASSEMBLY })
                         }
+                        Route.ASSEMBLY -> AssemblyScreen(assembly, corporate = { route = Route.TRACKING })
                     }
                 }
             }
             Row(Modifier.fillMaxWidth().heightIn(min = StockTraceLayout.bottomBarHeight).selectableGroup(),
                 verticalAlignment = Alignment.CenterVertically) {
                 listOf(Route.HOME, Route.TRACKING, Route.FAVORITES, Route.MY).forEach { tab ->
-                    val selected = (if (route == Route.SEARCH) searchOrigin else route) == tab
+                    val selected = when (route) {
+                        Route.SEARCH -> searchOrigin
+                        Route.ASSEMBLY -> Route.TRACKING
+                        else -> route
+                    } == tab
                     Column(Modifier.weight(1f).selectable(selected, role = Role.Tab) {
                         if (tab == Route.HOME && route == Route.HOME && state.fullSort != null) actions.closeFullList()
                         route = tab

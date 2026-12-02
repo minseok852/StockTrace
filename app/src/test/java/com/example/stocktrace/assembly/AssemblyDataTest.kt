@@ -1,0 +1,240 @@
+package com.example.stocktrace.assembly
+
+import com.example.stocktrace.account.AccountStocks
+import com.example.stocktrace.home.state.HomeSection
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.*
+import org.junit.Test
+
+class AssemblyDataTest {
+    private val current = """"year":2026,"referenceDate":"2025-12-31","dataMode":"EXAMPLE""""
+    private val prior = """"year":2025,"referenceDate":"2024-12-31","dataMode":"EXAMPLE""""
+    private val years = """{"items":[{$current},{$prior}]}"""
+    private val gazette = "https://lnp.nanet.go.kr/policy/assemblyBodo/originDownload.do?controlNo=187346&fileNum=3"
+    private fun serve(reply: (String) -> Pair<Int, String>,
+                      check: suspend (AssemblyActions, List<String>) -> Unit) = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val executor = Executors.newCachedThreadPool()
+        server.executor = executor
+        val paths = CopyOnWriteArrayList<String>()
+        server.createContext("/api/v1") { exchange ->
+            exchange.use {
+                val path = it.requestURI.toString().removePrefix("/api/v1")
+                paths += path
+                val (status, json) = reply(path)
+                val bytes = json.toByteArray()
+                runCatching { it.sendResponseHeaders(status, bytes.size.toLong()); it.responseBody.write(bytes) }
+            }
+        }
+        server.start()
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        try {
+            val api = AccountStocks("http://127.0.0.1:${server.address.port}/api/v1")
+            withTimeout(8000) { check(createAssemblyActions(api, scope), paths) }
+        } finally {
+            scope.cancel()
+            server.stop(0)
+            executor.shutdownNow()
+        }
+    }
+
+    private suspend fun AssemblyActions.finished(query: AssemblyQuery): HomeSection<AssemblyResult> =
+        state.first { it.sections[query]?.loading == false }.sections.getValue(query)
+
+    @Test fun onlyLinkedOfficialDeclarationsExposeTheSuppliedGazetteAndPdfFragment() {
+        val official = current.replace("EXAMPLE", "OFFICIAL")
+        val cases = listOf(
+            Triple("official", "LINKED", "$gazette#page=17"),
+            Triple("whole", "LINKED", gazette),
+            Triple("missing", "LINKED", null),
+            Triple("foreign", "LINKED", "https://example.org/report"),
+            Triple("broken", "LINKED", "bad url"),
+            Triple("unlinked", "UNLINKED", gazette),
+            Triple("example", "LINKED", gazette)
+        )
+        serve({ path ->
+            if (path == "/assembly/years") 200 to """{"items":[{$official},{$prior}]}"""
+            else {
+                val (id, status, url) = cases.single { path.contains("/" + it.first + "/") }
+                val metadata = if (id == "example") prior else official
+                200 to """{$metadata,"memberId":"$id","name":"신고자","reportStatus":"$status","items":[],
+                    "sourceUrl":${url?.let { "\"$it\"" } ?: "null"}}"""
+            }
+        }) { a, _ ->
+            a.start()
+            a.state.first { it.year != null }
+            for ((id, _, url) in cases) {
+                if (id == "example") a.selectYear(2025)
+                val query = AssemblyQuery.Holdings(id)
+                a.load(query)
+                val holdings = a.finished(query).data as AssemblyResult.Holdings
+                assertEquals(id, if (id in setOf("official", "whole")) url else null, holdings.sourceUrl)
+            }
+        }
+    }
+
+    @Test fun unavailableYearsRetryCanReturnVerifiedEmptyWithoutInventingAYear() {
+        val attempts = AtomicInteger()
+        serve({ if (attempts.incrementAndGet() == 1) 503 to """{"code":"SERVICE_UNAVAILABLE"}""" else 200 to """{"items":[]}""" }) { a, paths ->
+            a.start()
+            a.start()
+            val failed = a.state.first { it.years.failure != null }
+            assertEquals(503, failed.years.failure!!.httpStatus)
+            assertNull(failed.years.data)
+            a.retryYears()
+            val empty = a.state.first { it.years.data != null }
+            assertTrue(empty.years.data!!.isEmpty())
+            assertNull(empty.year)
+            assertEquals(listOf("/assembly/years", "/assembly/years"), paths)
+        }
+    }
+
+    @Test fun partyCoverageAndHoldingsKeepZerosUnknownFamilyAndUnlinkedIndependent() = serve({ path ->
+        when (path) {
+            "/assembly/years" -> 200 to years
+            "/assembly/parties?year=2026" -> 200 to """{$current,"items":[
+                {"partyId":"people-power","partyName":"A","displayOrder":2,"memberCount":0,"stockCount":0,"coverage":"COMPLETE"},
+                {"partyId":"other","partyName":"B","displayOrder":6,"memberCount":1,"stockCount":null,"coverage":"UNAVAILABLE"}]}"""
+            "/assembly/members/ex-1/holdings?year=2026" -> 200 to """{$current,"memberId":"ex-1","name":"가예시","reportStatus":"LINKED",
+                "previousYear":2025,"sourceUrl":null,"items":[{"stockCode":"005930","stockName":"삼성전자","relationship":"SELF","shares":1240,"comparisonStatus":"INCREASE"},
+                {"stockCode":"005930","stockName":"삼성전자","relationship":"SPOUSE","shares":80,"comparisonStatus":"UNKNOWN"},
+                {"stockCode":"066570","stockName":"LG전자","relationship":"SELF","previousShares":320,"shares":null,"comparisonStatus":"UNKNOWN"}]}"""
+            "/assembly/members/ex-3/holdings?year=2026" -> 200 to """{$current,"memberId":"ex-3","name":"다예시","reportStatus":"UNLINKED","items":[]}"""
+            else -> 404 to """{"code":"NOT_FOUND"}"""
+        }
+    }) { a, paths ->
+        a.start()
+        assertEquals("EXAMPLE", a.state.first { it.year != null }.year!!.dataMode)
+        val parties = AssemblyQuery.Parties
+        val holdings = AssemblyQuery.Holdings("ex-1")
+        val unlinked = AssemblyQuery.Holdings("ex-3")
+        val absent = AssemblyQuery.StockParties("005380")
+        listOf(parties, holdings, unlinked, absent, parties).forEach(a::load)
+        val rows = (a.finished(parties).data as AssemblyResult.Parties).items
+        assertEquals(0, rows.first().stockCount)
+        assertNull(rows.last().stockCount)
+        assertEquals("UNAVAILABLE", rows.last().coverage)
+        val h = a.finished(holdings).data as AssemblyResult.Holdings
+        assertNull(h.sourceUrl)
+        assertEquals(listOf("SELF","SPOUSE","SELF"), h.items.map { it.relationship })
+        assertEquals(listOf(1240L,80L,null), h.items.map { it.shares })
+        assertEquals(320L, h.items.last().previousShares)
+        assertEquals("UNLINKED", (a.finished(unlinked).data as AssemblyResult.Holdings).member.reportStatus)
+        assertEquals(404, a.finished(absent).failure!!.httpStatus)
+        assertEquals(1, paths.count { it.startsWith("/assembly/parties?") })
+    }
+
+    @Test fun memberCursorRetryRetainsRowsAndExpiryRestartsOriginalFilters() {
+        val attempts = AtomicInteger()
+        val first = """{"memberId":"ex-1","name":"가예시","partyId":"other","reportStatus":"LINKED"}"""
+        serve({ path ->
+            when {
+                path == "/assembly/years" -> 200 to years
+                path.contains("cursor=") -> if (attempts.incrementAndGet() == 1) 503 to "{}" else 410 to """{"code":"CURSOR_EXPIRED"}"""
+                else -> 200 to """{$current,"total":2,"items":[$first],"nextCursor":"p+/"}"""
+            }
+        }) { a, paths ->
+            a.start()
+            a.state.first { it.year != null }
+            val query = AssemblyQuery.Members("other", "005930", "LINKED", " 가 ")
+            a.load(query)
+            assertEquals(2, (a.finished(query).data as AssemblyResult.Members).total)
+            a.loadMore(query)
+            a.loadMore(query)
+            val failed = a.finished(query)
+            assertEquals(503, failed.failure!!.httpStatus)
+            assertEquals(1, (failed.data as AssemblyResult.Members).items.size)
+            a.retry(query)
+            assertEquals(410, a.finished(query).failure!!.httpStatus)
+            a.retry(query)
+            assertNull(a.finished(query).failure)
+            val requests = paths.filter { it.startsWith("/assembly/members?") }
+            assertTrue(requests.all { listOf("year=2026","partyId=other","stockCode=005930","reportStatus=LINKED","q=%EA%B0%80","limit=20").all(it::contains) })
+            assertEquals(2, requests.count { it.contains("cursor=p%2B%2F") })
+            assertEquals(requests.first(), requests.last())
+        }
+    }
+
+    @Test fun officialPartyStocksAppendAtOriginalYearAndLastPageRemainsCached() {
+        val official = current.replace("EXAMPLE","OFFICIAL")
+        val samsung = """{"stockCode":"005930","stockName":"삼성전자","holderCount":2,"shares":1920,"previousShares":1680,"deltaShares":null}"""
+        val lg = """{"stockCode":"066570","stockName":"LG전자","holderCount":1,"shares":325,"previousShares":320,"deltaShares":5}"""
+        serve({ path ->
+            when {
+                path == "/assembly/years" -> 200 to """{"items":[{$official}]}"""
+                path == "/assembly/stocks/005930/parties?year=2026" -> 200 to """{$official,"stockCode":"005930","stockName":"삼성전자",
+                    "coverage":"PARTIAL","holderCount":2,"shares":1920,"items":[{"partyId":"reform","partyName":"개혁신당","holderCount":1,"shares":680}]}"""
+                path.startsWith("/assembly/members/official-1/holdings?") -> 200 to """{$official,"memberId":"official-1","name":"검증",
+                    "reportStatus":"LINKED","sourceUrl":"$gazette","items":[]}"""
+                path == "/assembly/stocks?year=2026&partyId=reform&limit=20" -> 200 to """{$official,"coverage":"PARTIAL","items":[$samsung],"nextCursor":"two"}"""
+                path == "/assembly/stocks?year=2026&partyId=reform&limit=20&cursor=two" -> 200 to """{$official,"coverage":"PARTIAL","items":[$samsung,$lg],"nextCursor":null}"""
+                else -> 400 to "{}"
+            }
+        }) { a, paths ->
+            a.start()
+            assertEquals("OFFICIAL", a.state.first { it.year != null }.year!!.dataMode)
+            val stocks = AssemblyQuery.Stocks("reform")
+            a.load(stocks)
+            assertEquals("two", a.finished(stocks).data!!.nextCursor)
+            a.loadMore(stocks)
+            val result = a.finished(stocks).data as AssemblyResult.Stocks
+            assertEquals("PARTIAL", result.coverage)
+            assertEquals(listOf("005930", "066570"), result.items.map { it.stockCode })
+            assertNull(result.items.first().deltaShares)
+            assertEquals(5L, result.items.last().deltaShares)
+            a.load(stocks)
+            a.loadMore(stocks)
+            val groups = AssemblyQuery.StockParties("005930")
+            a.load(groups)
+            val distribution = a.finished(groups).data as AssemblyResult.StockParties
+            assertEquals(1920L, distribution.shares)
+            assertEquals(680L, distribution.items.single().shares)
+            val report = AssemblyQuery.Holdings("official-1")
+            a.load(report)
+            val linked = a.finished(report).data as AssemblyResult.Holdings
+            assertEquals("LINKED", linked.member.reportStatus)
+            assertTrue(linked.items.isEmpty())
+            assertEquals(gazette, linked.sourceUrl)
+            assertEquals(2, paths.count { it.startsWith("/assembly/stocks?") })
+        }
+    }
+
+    @Test fun oldYearCannotPopulateNewSelectionAndWrongMetadataIsAnError() {
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        serve({ path ->
+            when {
+                path == "/assembly/years" -> 200 to years
+                path.contains("year=2026") -> {
+                    started.complete(Unit)
+                    release.await(4,TimeUnit.SECONDS)
+                    200 to """{$current,"coverage":"PARTIAL","items":[],"nextCursor":null}"""
+                }
+                else -> 200 to """{$current,"coverage":"COMPLETE","items":[],"nextCursor":null}"""
+            }
+        }) { a, _ ->
+            val query = AssemblyQuery.Stocks("other")
+            try {
+                a.start()
+                a.state.first { it.year != null }
+                a.load(query)
+                started.await()
+                a.selectYear(2025)
+                assertTrue(a.state.value.sections.isEmpty())
+                a.load(query)
+                release.countDown()
+                assertEquals("INVALID_RESPONSE", a.finished(query).failure!!.code)
+                assertEquals(2025, a.state.value.year!!.year)
+                assertNull(a.state.value.sections[query]!!.data)
+            } finally { release.countDown() }
+        }
+    }
+}

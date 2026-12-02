@@ -72,7 +72,7 @@ class TrackingLauncherQaTest {
     private fun selectDays(days: Int) { choose("${days}일"); ui.onNode(option("${days}일")).assertIsSelected() }
     private fun capture(tag: String) {
         ui.waitForIdle()
-        instrumentation.uiAutomation.waitForIdle(350, 4000)
+        if (mode != "disclosure-progress") instrumentation.uiAutomation.waitForIdle(350, 4000)
         val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
         try {
             File(context.filesDir,"tracking-${mode}-$tag.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
@@ -211,11 +211,29 @@ class TrackingLauncherQaTest {
             waitFor(first)
             fixture("append-error")
             at(hasText("더 보기") and hasClickAction()).performClick()
-            waitFor(hasText("더 보기 다시 시도"))
-            at(first).assertExists()
+            visible("다시 불러오기")
+            ui.onNode(first).assertDoesNotExist()
             fixture("pages")
-            at(hasText("더 보기 다시 시도")).performClick()
+            ui.onNodeWithText("다시 불러오기").performClick()
             waitFor(hasTestTag("tracking-card-20260712000001"))
+            back()
+            at(option("30일")).assertIsSelected()
+            at(hasText("전체 공시 27건 보기")).performClick()
+            waitFor(first)
+            fixture("expired")
+            at(hasText("더 보기") and hasClickAction()).performClick()
+            visible("목록의 기준이 바뀌었어요. 첫 페이지부터 다시 확인해 주세요.")
+            fixture("pages")
+            ui.onNodeWithText("다시 불러오기").performClick()
+            visible("전체 공시")
+            ui.waitUntil(12000) { ui.onNode(first).isDisplayed() }
+            val history=fetch(base.removeSuffix("/api/v1")+"/_qa").getJSONArray("requests")
+            val last=(0 until history.length()).map { history.getJSONObject(it) }
+                .filter { it.getString("path").contains("direction=ALL") }.takeLast(2)
+            assertEquals(listOf(410,200),last.map { it.getInt("http") })
+            assertTrue(last[0].getString("path").contains("cursor="))
+            assertFalse(last[1].getString("path").contains("cursor="))
+            capture("expired-first")
             back()
             at(option("30일")).assertIsSelected()
         }
@@ -314,10 +332,143 @@ class TrackingLauncherQaTest {
             waitFor(hasText("전체 공시 3건 보기"))
             fixture("unavailable")
             selectDays(30)
-            waitFor(hasText("목록 다시 시도"))
-            at(hasText("요약 다시 시도")).assertIsDisplayed()
+            visible("다시 불러오기")
+            visible("공시를 불러오지 못했어요")
+            ui.onAllNodes(hasText("다시 불러오기") and hasClickAction()).assertCountEquals(1)
+            ui.onNodeWithText("요약 다시 시도").assertDoesNotExist()
+            ui.onNodeWithText("목록 다시 시도").assertDoesNotExist()
             ui.onNodeWithText("전체 공시 0건 보기").assertDoesNotExist()
             capture("no-complete-window")
+            fixture("figma")
+            ui.onNodeWithText("다시 불러오기").performClick()
+            waitFor(hasText("전체 공시 3건 보기"))
+            waitFor(hasTestTag("tracking-card-20260729002298/1"))
+            at(option("30일")).assertIsSelected()
+            at(option("장내매도")).assertIsSelected()
+            val log=fetch(base.removeSuffix("/api/v1")+"/_qa").getJSONArray("requests")
+            val requests=(0 until log.length()).map { log.getJSONObject(it) }
+            val afterFailure=requests.drop(requests.indexOfLast { it.getInt("http")==503 }+1)
+            assertEquals(2,afterFailure.size)
+            assertTrue(afterFailure.first().getString("path").contains("period=LATEST_COMPLETE"))
+            assertTrue(afterFailure.last().getString("path").contains("tradeType=SELL"))
+            assertTrue(afterFailure.last().getString("path").contains("to=2026-07-31"))
+            assertTrue(afterFailure.all { it.getInt("http")==200 && it.getString("path").contains("days=30") })
+        }
+    }
+
+    private fun visible(text: String): SemanticsNodeInteraction {
+        ui.waitUntil(18000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().any { it.boundsInRoot.height > 0 } }
+        return ui.onNodeWithText(text).assertIsDisplayed()
+    }
+
+    @Test fun delayedFirstLookupAndExpiredPageHaveDifferentRecovery() {
+        assumeTrue(mode == "disclosure-progress")
+        fixture("first-delay")
+        launch {
+            val loading=hasText("공시를 불러오고 있어요.")
+            waitFor(loading)
+            capture("initial")
+            ui.mainClock.advanceTimeBy(5_100)
+            visible("공시를 불러오는 데 시간이 걸리고 있어요.")
+            capture("delayed")
+            val more=hasText("더 보기") and hasClickAction()
+            waitFor(more)
+            capture("more")
+            fixture("append-delay")
+            at(more).performClick()
+            waitFor(hasText("다음 공시를 불러오는 중이에요."))
+            capture("appending")
+            waitFor(hasText("마지막 페이지예요."))
+            capture("complete")
+            fixture("pages")
+            selectDays(7)
+            choose("보유량 감소")
+            waitFor(more)
+            fixture("expired")
+            at(more).performClick()
+            visible("다시 불러오기")
+            visible("목록의 기준이 바뀌었어요. 첫 페이지부터 다시 확인해 주세요.")
+            capture("expired")
+            fixture("pages")
+            ui.onNodeWithText("다시 불러오기").performClick()
+            waitFor(hasTestTag("tracking-card-20260729002298"))
+            val history = fetch(base.removeSuffix("/api/v1")+"/_qa").getJSONArray("requests")
+            val tail=(0 until history.length()).map { history.getJSONObject(it) }
+                .filter { it.getString("path").contains("direction=DECREASE") }.takeLast(2)
+            assertEquals(listOf(410,200),tail.map { it.getInt("http") })
+            assertTrue(tail.first().getString("path").contains("cursor="))
+            assertFalse(tail.last().getString("path").contains("cursor="))
+            at(option("보유량 감소")).assertIsSelected()
+            capture("expired-first")
+        }
+    }
+
+    @Test fun appendFailurePreservesTheVisibleReceiptAndRetriesOnlyItsCursor() {
+        assumeTrue(mode in setOf("disclosure-failure","report-failure"))
+        fixture("pages")
+        val allReports = mode=="report-failure"
+        val direction = if(allReports) "ALL" else "DECREASE"
+        val days = if(allReports) 30 else 7
+        val resource = "$base/disclosures?days=$days&to=2026-07-31&direction=$direction&limit=20"
+        val first = fetch(resource)
+        val firstRows = first.getJSONArray("items")
+        val lastFirst = card(firstRows.getJSONObject(firstRows.length()-1),true)
+        val more = hasText("더 보기") and hasClickAction()
+        launch {
+            selectDays(days)
+            if(allReports) {
+                val entry = hasText("전체 공시 27건 보기")
+                waitFor(entry)
+                at(entry).performClick()
+            } else {
+                waitFor(option("보유량 감소"))
+                choose("보유량 감소")
+            }
+            waitFor(card(firstRows.getJSONObject(0),true))
+            at(more)
+            val anchor=ui.onNode(lastFirst).assertIsDisplayed().getUnclippedBoundsInRoot()
+            capture("before-more")
+            fixture("append-error")
+            ui.onNode(more).performClick()
+            visible("다시 불러오기")
+            ui.onNode(lastFirst).assertDoesNotExist()
+            capture("full-error")
+            ui.onNodeWithText("다시 불러오기").performClick()
+            visible("다시 불러오기")
+            ui.onNode(lastFirst).assertDoesNotExist()
+            fixture("append-delay")
+            ui.onNodeWithText("다시 불러오기").performClick()
+            ui.waitUntil(16000) { ui.onAllNodes(lastFirst).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNode(lastFirst).assertIsDisplayed()
+            assertEquals(anchor,ui.onNode(lastFirst).getUnclippedBoundsInRoot())
+            capture("restored")
+            val history=fetch(base.removeSuffix("/api/v1") + "/_qa").getJSONArray("requests")
+            val resumed=(0 until history.length()).map { history.getJSONObject(it) }.filter {
+                val path=it.getString("path")
+                path.contains("cursor=20") && path.contains("direction=$direction") && path.contains("days=$days&")
+            }.takeLast(3)
+            assertEquals(listOf(503,503,200),resumed.map { it.getInt("http") })
+            assertEquals(1,resumed.map { it.getString("path") }.distinct().size)
+            fixture("pages")
+            val second=fetch(resource+"&cursor=20").getJSONArray("items")
+            val receipts=mutableSetOf<String>()
+            for(batch in listOf(firstRows,second)) for(i in 0 until batch.length()) {
+                val row=batch.getJSONObject(i)
+                assertTrue(receipts.add(row.getString("receiptNo")))
+                at(card(row,true)).assertIsDisplayed()
+            }
+            at(hasText("마지막 페이지예요.")).assertIsDisplayed()
+            if(allReports) {
+                ui.onNodeWithContentDescription("뒤로가기").performClick()
+                at(option("전체")).assertIsSelected()
+            } else {
+                at(option("보유량 감소")).assertIsSelected()
+            }
+            at(option("${days}일")).assertIsSelected()
+            File(context.filesDir,"tracking-${mode}-proof.json").writeText(JSONObject()
+                .put("anchorReceipt",firstRows.getJSONObject(firstRows.length()-1).getString("receiptNo"))
+                .put("anchorBounds",anchor.toString()).put("uniqueReceiptCards",receipts.size)
+                .put("retries",org.json.JSONArray(resumed)).toString(2))
         }
     }
 
@@ -341,11 +492,11 @@ class TrackingLauncherQaTest {
             waitFor(first)
             fixture("append-error")
             at(hasText("더 보기") and hasClickAction()).performClick()
-            waitFor(hasText("더 보기 다시 시도"))
+            visible("다시 불러오기")
             capture("append-error")
-            at(first).assertIsDisplayed()
+            ui.onNode(first).assertDoesNotExist()
             fixture("published")
-            at(hasText("더 보기 다시 시도")).performClick()
+            ui.onNodeWithText("다시 불러오기").performClick()
             val target = hasTestTag("tracking-card-20260728000000")
             waitFor(target)
             val position = at(target).getUnclippedBoundsInRoot()

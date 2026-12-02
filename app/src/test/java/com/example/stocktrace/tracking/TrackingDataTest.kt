@@ -93,6 +93,30 @@ class TrackingDataTest {
         assertEquals("INELIGIBLE_REASON",detail.transactions.single().comparisonStatus)
     }
 
+    @Test fun oneRetryAfterBothInitialFailuresResolvesThePeriodBeforeFetchingRows() {
+        val attempts = AtomicInteger()
+        serve({ path ->
+            when {
+                attempts.incrementAndGet() <= 2 -> 503 to "{}"
+                path.startsWith("/disclosures?") -> 200 to page(reports = true).replace("2026-10-31", "2026-11-23")
+                else -> 200 to page(trade.replace("OTHER", "SELL").replace("수증", "장내매도")).replace("2026-10-31", "2026-11-23")
+            }
+        }) { actions, paths ->
+            actions.selectFilter(TrackingFilter.SELL)
+            actions.selectDays(7)
+            actions.state.first { it.summary.failure != null && it.list.failure != null }
+            actions.retry(TrackingArea.INITIAL)
+            actions.retry(TrackingArea.INITIAL)
+            val recovered = actions.state.first { it.summary.data != null && it.list.data != null }
+            assertEquals(TrackingFilter.SELL, recovered.filter)
+            assertEquals(7, recovered.days)
+            assertEquals(4, paths.size)
+            assertEquals(paths.first(), paths[2])
+            assertTrue(paths[3].contains("days=7") && paths[3].contains("tradeType=SELL") &&
+                paths[3].contains("to=2026-11-29"))
+        }
+    }
+
     @Test fun retriesFailedCursorAndRestartsExpiredPageWithoutLosingOtherSection() {
         val attempts = AtomicInteger()
         serve({ path ->
@@ -154,7 +178,7 @@ class TrackingDataTest {
             when {
                 path.startsWith("/disclosures?") -> if (countsAttempts.incrementAndGet() == 1) 503 to "{}"
                     else 200 to page(reports = true)
-                "cursor=" in path -> 200 to page(trade.replace("\"rowNo\":1", "\"rowNo\":2"))
+                "cursor=" in path -> 200 to page(trade + "," + trade.replace("\"rowNo\":1", "\"rowNo\":2"))
                 else -> 200 to page(trade, "p+/")
             }
         }) { actions, paths ->
@@ -187,7 +211,7 @@ class TrackingDataTest {
                     """{"total":4,"increase":1,"decrease":1,"unchanged":1,"unknown":1}""")
                 path == all -> 200 to page(reports.take(2).joinToString(","), "report+/", true)
                 path == "$all&cursor=report%2B%2F" -> if (attempts.getAndIncrement() == 0) 503 to "{}"
-                    else 200 to page(reports.drop(2).joinToString(","), reports = true)
+                    else 200 to page(reports.drop(1).joinToString(","), reports = true)
                 path.startsWith("/insider-trades?") -> {
                     val rowNo = when {
                         "cursor=t1" in path -> 2
@@ -211,7 +235,7 @@ class TrackingDataTest {
             val failed = actions.state.first { it.allReports?.failure?.httpStatus == 503 }
             assertEquals(2, failed.allReports!!.data!!.items.size)
             actions.retryReports()
-            val full = actions.state.first { it.allReports?.data?.items?.size == 4 }
+            val full = actions.state.first { it.allReports?.data?.nextCursor == null && it.allReports?.loading == false }
             val result = full.allReports!!.data!!.items.map { (it as TrackingItem.Report).disclosure.report }
             assertEquals(full.summary.data!!.total, result.size)
             assertEquals(ids, result.map { it.receiptNo })

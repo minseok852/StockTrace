@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import com.example.stocktrace.R
 import com.example.stocktrace.account.AccountStock
+import com.example.stocktrace.assembly.assemblyModeBadge
 import com.example.stocktrace.detail.*
 import com.example.stocktrace.home.state.HomeSection
 import com.example.stocktrace.home.state.TradeSide
@@ -220,7 +221,7 @@ private fun QuoteSummary(stock: AccountStock, date: String?, point: ClosePoint?,
 @Composable
 private fun AssemblySummary(holding: AssemblyHolding) {
     val basis = listOfNotNull(holding.year?.let { "${it}년 공개" }, holding.referenceDate?.let { "기준일 $it" },
-        when (holding.dataMode) { "EXAMPLE" -> "예시 데이터"; "OFFICIAL" -> "공식 자료"; else -> null })
+        assemblyModeBadge(holding.dataMode))
     if (basis.isNotEmpty()) Text(basis.joinToString(" · "), Modifier.padding(vertical = 4.dp)
         .background(StockTraceColors.selectedBackground, StockTraceShapes.badge).padding(horizontal = 6.dp, vertical = 3.dp),
         style = StockTraceType.supporting, color = StockTraceColors.selectedText)
