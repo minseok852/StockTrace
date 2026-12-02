@@ -10,7 +10,7 @@ class TrackingTabQaTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
     @Test fun trackingTabOpensFromLauncher() {
-        ui.onNodeWithText("주식 추적").assertIsEnabled().performClick().assertIsSelected()
+        ui.onNode(hasText("주식 추적") and isSelectable()).assertIsEnabled().performClick().assertIsSelected()
         ui.onNodeWithText("30일").assertIsDisplayed()
     }
 }
