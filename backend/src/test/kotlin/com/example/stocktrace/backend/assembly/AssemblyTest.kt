@@ -373,6 +373,40 @@ class AssemblyTest {
         assertTrue(uncertainOwner.all { it["deltaShares"] == null })
     }
 
+    @Test fun stockFilteredRosterReturnsConfirmedSelfSharesAcrossPages() {
+        val report = assemblyExamples.years.first()
+        val original = report.members.first()
+        val sameStock = original.holdings!!.first().position
+        val extra = Member("extra", "라예시", "democratic", listOf(Holding(sameStock, 9), Holding(sameStock, null)))
+        val familyOnly = Member("relative", "마예시", "democratic",
+            listOf(Holding(sameStock.copy(owner = "spouse", relationship = "SPOUSE"), 123), Holding(sameStock, 0)))
+        val data = AssemblyReports(listOf(report.copy(members = report.members + extra + familyOnly)), assemblyExamples.stocks)
+        val fixture = AssemblyApi { data }
+        server.createContext("/api/v1/assembly/members") { exchange -> exchange.use(fixture::serve) }
+        val query = "members?year=2026&partyId=democratic&stockCode=005930&limit=1"
+        val first = get(query)
+        assertEquals("PARTIAL", first["coverage"]?.asString)
+        assertEquals("2025-12-31", first["referenceDate"].asString)
+        assertEquals(2, first["total"].asInt)
+        val one = first["items"].asJsonArray.single().asJsonObject
+        assertEquals(original.id, one["memberId"].asString)
+        assertEquals(1240L, one["shares"].asLong)
+        val cursor = first["nextCursor"].asString
+        val next = get("$query&cursor=$cursor")
+        assertTrue(next["nextCursor"].isJsonNull)
+        assertEquals(9L, next["items"].asJsonArray.single().asJsonObject["shares"].asLong)
+        get(query.replace("democratic", "reform") + "&cursor=$cursor", 400)
+        get(query.replace("005930", "066570") + "&cursor=$cursor", 400)
+        val basic = get("members?partyId=democratic&year=2026")
+        assertFalse(basic.has("coverage"))
+        assertTrue(basic["items"].asJsonArray.none { it.asJsonObject.has("shares") })
+        for ((party, coverage) in listOf("progressive" to "COMPLETE", "other" to "UNAVAILABLE")) {
+            val empty = get(query.replace("democratic", party))
+            assertEquals(coverage, empty["coverage"].asString)
+            assertEquals(0, empty["total"].asInt)
+        }
+    }
+
     @Test fun pagingFiltersAndErrors() {
         val first = get("members?year=2026&limit=1")
         val cursor = first["nextCursor"].asString
