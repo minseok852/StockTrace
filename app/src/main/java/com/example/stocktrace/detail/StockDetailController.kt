@@ -25,6 +25,8 @@ private class StockDetailController(private val api: StockDetailRepository, priv
         set(value) { mutable.value = value }
     private val jobs = mutableMapOf<DetailArea, Job>()
     private val receiptJobs = mutableMapOf<String, Job>()
+    // A null end date requests LATEST_COMPLETE. Its cursors require that same query.
+    private var tradePageRequestTo: String? = null
 
     override fun open(code: String, side: TradeSide, to: String?) {
         require(code.matches(Regex("[0-9A-Z]{6}")))
@@ -128,7 +130,8 @@ private class StockDetailController(private val api: StockDetailRepository, priv
                 page(area, current.disclosures, cursor, { api.disclosures(code, cursor) }) { current = current.copy(disclosures = it) }
             DetailArea.TRADES -> {
                 val side = current.side
-                val to = current.to
+                if (cursor == null) tradePageRequestTo = current.to
+                val to = tradePageRequestTo
                 page(area, current.trades, cursor, { api.trades(code, side, to, cursor) }) {
                     current = current.copy(to = it.data?.to ?: to, trades = it)
                 }

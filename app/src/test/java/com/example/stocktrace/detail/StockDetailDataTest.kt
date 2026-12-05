@@ -348,13 +348,14 @@ class StockDetailDataTest {
         }
     }
 
-    @Test fun ordinaryEntryLoadsOnlyBuysThenPinsTheReturnedWindowForPagingAndSells() {
+    @Test fun ordinaryEntryKeepsTheCursorQueryForPagingAndRetryAndPinsTheWindowForSells() {
         val stock = "329180"
         val path = "/insider-trades?stockCode=$stock&days=30&tradeType="
         val buy = path + "BUY&scope=RANKED_EXECUTIVES&"
         val sell = path + "SELL&scope=RANKED_EXECUTIVES&to=2026-11-28&limit=20"
         val latest = buy + "period=LATEST_COMPLETE&limit=20"
-        val pageTwo = buy + "to=2026-11-28&limit=20&cursor=next"
+        val pageTwo = latest + "&cursor=next"
+        val pageAttempts = AtomicInteger()
         val attempts = AtomicInteger()
         val row = """{"stockCode":"$stock","tradeType":"BUY","rowNo":1,"receiptNo":"20261127000002",
             "filedOn":"2026-11-27","reason":"장내매수","deltaShares":10}"""
@@ -362,7 +363,10 @@ class StockDetailDataTest {
             when (url) {
                 latest -> if (attempts.incrementAndGet() == 1) 503 to "{}"
                     else 200 to """{"period":$period,"items":[$row],"nextCursor":"next"}"""
-                pageTwo, sell -> 200 to """{"period":$period,"items":[],"nextCursor":null}"""
+                pageTwo -> if (pageAttempts.incrementAndGet() == 1) 503 to "{}"
+                    else 200 to """{"period":$period,"items":[],"nextCursor":null}"""
+                sell -> 200 to """{"period":$period,"items":[],"nextCursor":null}"""
+                buy + "to=2026-11-28&limit=20&cursor=next" -> 400 to "{}"
                 else -> 404 to "{}"
             }
         }) { actions, requests ->
@@ -375,8 +379,12 @@ class StockDetailDataTest {
             assertEquals("2026-11-28", verified.to)
             actions.open(stock)
             actions.loadMore(DetailArea.TRADES)
+            val failedPage = actions.state.first { it.trades.failure != null }
+            assertEquals(503, failedPage.trades.failure!!.httpStatus)
+            assertEquals("next", failedPage.trades.data!!.nextCursor)
+            actions.retry(DetailArea.TRADES)
             actions.state.first { it.trades.data?.nextCursor == null && it.trades.data != null }
-            assertEquals(1, requests.count { it == pageTwo })
+            assertEquals(2, requests.count { it == pageTwo })
             actions.open(stock, TradeSide.SELL)
             val empty = actions.state.first { it.side == TradeSide.SELL && it.trades.data != null }
             assertTrue(empty.trades.data!!.items.isEmpty())
