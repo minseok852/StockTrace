@@ -10,7 +10,8 @@ internal typealias Fields = Map<String, Any?>
 internal data class Position(val code: String?, val name: String, val owner: String, val relationship: String) {
     val identity get() = code?.let { Triple(it, owner, relationship) }
 }
-internal data class Holding(val position: Position, val quantity: Long?, val quantityExact: String? = null)
+internal data class Holding(val position: Position, val quantity: Long?, val quantityExact: String? = null,
+                           val familyRole: String? = null)
 internal data class Member(val id: String, val name: String, val party: String?, val holdings: List<Holding>?,
                           val url: String? = null, val declarationSourceUrl: String? = null) {
     val status get() = if (holdings == null) "UNLINKED" else "LINKED"
@@ -29,7 +30,8 @@ internal data class Member(val id: String, val name: String, val party: String?,
         .sumOf { it.quantity ?: 0L }
 }
 
-internal data class AnnualReport(val year: Int, val referenceDate: String, val mode: String, val members: List<Member>) {
+internal data class AnnualReport(val year: Int, val referenceDate: String, val mode: String, val members: List<Member>,
+                               val closingSession: ClosingSession? = null) {
     fun metadata(): Fields = mapOf("year" to year, "referenceDate" to referenceDate, "dataMode" to mode)
     fun roster(party: String?) = members.filter { party == null || it.party == party }
 
@@ -129,7 +131,8 @@ internal class AssemblyReports(val years: List<AnnualReport>, val stocks: Map<St
                 "reportPresence" to presence, "sharesExact" to latest?.quantityExact)
         }
         return member.fields() + mapOf("previousYear" to prior?.year, "sourceUrl" to member.url,
-            "declarationSourceUrl" to member.declarationSourceUrl, "items" to items)
+            "declarationSourceUrl" to member.declarationSourceUrl, "items" to items,
+            "portfolio" to member.holdings?.let { portfolio(it, report.closingSession) })
     }
 }
 

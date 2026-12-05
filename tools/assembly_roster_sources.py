@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from assembly_snapshot import OFFICES, PDF_HASHES, RELATIONS, SOURCE, YEARS, member_header, position_fields, read_pdf
+from assembly_snapshot import OFFICES, PDF_HASHES, RELATIONS, SOURCE, YEARS, member_header, position_fields, read_pdf, security_names
 
 VERIFIED_HOLDINGS_SHA256 = "e21b0b044d6254b53db61af06983ded7da5e71651eba8b0782e540a09afcfe77"
 
@@ -91,8 +91,34 @@ def attach_pdf_fractions(member, year, declaration, owners):
         owner = "self" if role == "SELF" else owners.get((str(year), member["name"], relation), f"{year}/{relation}")
         if (name, whole, role, owner) != (position["name"], row["quantity"], position["relationship"], position["owner"]):
             raise ValueError("holding and PDF stock or owner disagree")
+        if role == "FAMILY":
+            row["familyRole"] = "OTHER_FAMILY" if relation in ("부", "모") else "CHILD"
         if fraction is not None:
             row["quantityExact"] = fraction
+
+
+# Hash the observations, independent of pagination, field order and file formatting.
+CLOSING_HASHES = {
+    2025: "20cfe5bad9f6af208abc1308556699edcc9f93368530d51b452464c263530c77",
+    2026: "c71f38ee98ec40a1728fca43966647bb4219faf9f30ef57f608d24dff9ba81ca",
+}
+
+
+def closing_sessions(folder):
+    paths = {y: folder / f"prices-{y}.json" for y in YEARS}
+    security_names(paths)  # reviewed annual date, market, security name, code and ISIN
+    sessions = {}
+    for year, path in paths.items():
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        observed = sorted([r[k] for k in ("basDt", "srtnCd", "isinCd", "clpr")] for r in rows)
+        digest = hashlib.sha256(json.dumps(observed, separators=(",", ":")).encode()).hexdigest()
+        if digest != CLOSING_HASHES[year]:
+            raise ValueError(f"{year}: closing prices differ from the verified session")
+        day = YEARS[year][2]
+        prices = {row["srtnCd"]: int(row["clpr"]) for row in rows
+                  if row["mrktCtg"] in ("KOSPI", "KOSDAQ", "KONEX") and int(row["clpr"]) > 0}
+        sessions[year] = dict(currency="KRW", date=f"{day[:4]}-{day[4:6]}-{day[6:]}", prices=prices)
+    return sessions
 
 
 def main():
@@ -100,7 +126,9 @@ def main():
     for flag in ("evidence", "editions", "catalog", "output"):
         parser.add_argument("--" + flag, type=Path, required=True)
     parser.add_argument("--verified-holdings", type=Path, help="reviewed official PDF extract for the local demo")
+    parser.add_argument("--closing-prices-dir", type=Path, help="reviewed annual FSC domestic KRW closing sessions")
     args = parser.parse_args()
+    sessions = closing_sessions(args.closing_prices_dir) if args.closing_prices_dir else {}
     catalog = json.loads(args.catalog.read_text(encoding="utf-8-sig"))
     stocks = {stock["stockCode"]: stock["stockName"] for stock in catalog["listings"]}
     editions = {}
@@ -127,6 +155,8 @@ def main():
             roster = attach_verified_holdings(roster, editions[year])
             for member in roster["members"]:
                 attach_pdf_fractions(member, year, declarations[member["name"]], owners)
+        if year in sessions:
+            roster["closingSession"] = sessions[year]
         years.append(roster)
     data = json.dumps(dict(stocks=stocks, years=years), ensure_ascii=False).encode("utf-8")
     if args.output.exists() and args.output.read_bytes() == data:

@@ -31,6 +31,15 @@ class RosterSourcesTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 attach_pdf_fractions(wrong, 2026, declaration, {})
 
+    def test_only_source_verified_children_enter_the_spouse_and_children_filter(self):
+        for relationship, expected in [("장녀", "CHILD"), ("모", "OTHER_FAMILY")]:
+            declaration = Declaration("국회의원", 17)
+            declaration.rows[relationship] = ["표본 1주"]
+            row = dict(position=dict(name="표본", owner="audited-person", relationship="FAMILY"), quantity=1)
+            attach_pdf_fractions(dict(name="가상", holdings=[row]), 2026, declaration,
+                                 {("2026", "가상", relationship): "audited-person"})
+            self.assertEqual(expected, row["familyRole"])
+
     def test_holdings_are_joined_by_release_and_id_only_with_matching_evidence(self):
         roster = dict(year=2026, mode="OFFICIAL", referenceDate="2025-12-31", members=self.members([self.row]))
         holdings = [dict(position=dict(name="가상", code=None, owner="spouse", relationship="SPOUSE"), quantity=0),

@@ -15,6 +15,84 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AssemblyTest {
+    @Test fun portfolioUsesOnlyAnnualClosesAndCurrentRowsAcrossOwnerFilters() {
+        val path = java.nio.file.Files.createTempFile("portfolio", ".json")
+        val api = configuredAssemblyApi(path.toString())
+        server.createContext("/api/v1/assembly/members") { exchange -> exchange.use(api::serve) }
+        fun row(code: String, relationship: String, shares: String, extra: String = "") =
+            """{"position":{"code":"$code","name":"$code","owner":"$relationship","relationship":"$relationship"},"quantity":$shares$extra}"""
+        val codes = (1..8).map { it.toString().padStart(6, '0') }
+        val stocks = codes.joinToString { """"$it":"$it"""" }
+        val prices = codes.take(7).joinToString { """"$it":100""" }
+        val rows = codes.mapIndexed { i, code -> row(code,"SELF",(8-i).toString()) } +
+            row(codes[0],"SPOUSE","null",""","quantityExact":"0.25"""") +
+            row(codes[5],"FAMILY","3",""","familyRole":"CHILD"""") +
+            row(codes[3],"FAMILY","4",""","familyRole":"OTHER_FAMILY"""") +
+            row(codes[6],"SELF","null") + row(codes[2],"SPOUSE","0")
+        val snapshot = """{"stocks":{$stocks},"years":[{"year":2026,"mode":"EXAMPLE","referenceDate":"2025-12-31",
+            "closingSession":{"date":"2025-12-30","currency":"KRW","prices":{$prices}},
+            "members":[{"id":"one","name":"가상","party":null,"url":null,"holdings":[${rows.joinToString()}]}]}]}"""
+        fun filter(key: String) = get("members/one/holdings?year=2026").getAsJsonObject("portfolio")
+            .getAsJsonObject("filters").getAsJsonObject(key)
+        try {
+            java.nio.file.Files.writeString(path, snapshot)
+            val all = filter("ALL")
+            assertEquals("PARTIAL", all["coverage"].asString)
+            assertEquals(2, all["excludedRowCount"].asInt)
+            assertEquals("4225", all["totalValueKrw"].asString)
+            assertEquals(8, all["stocks"].asJsonArray.size())
+            val family = filter("FAMILY")
+            assertEquals("325", family["totalValueKrw"].asString)
+            assertEquals("COMPLETE", family["coverage"].asString)
+            val familyStocks = family["stocks"].asJsonArray.map { it.asJsonObject }
+            assertEquals("0", familyStocks.single { it["stockCode"].asString == codes[2] }["quantity"].asString)
+            assertEquals(2, family["slices"].asJsonArray.size())
+            assertEquals(codes[5], familyStocks.first()["stockCode"].asString)
+            assertEquals(codes[5], family["slices"].asJsonArray.first().asJsonObject["stockCode"].asString)
+            assertEquals("3500", filter("SELF")["totalValueKrw"].asString)
+            val slots = all["stocks"].asJsonArray.map { it.asJsonObject }.associate { it["stockCode"].asString to it["slot"].asInt }
+            assertEquals(codes[3], slots.keys.single { slots[it] == 1 })
+            assertEquals(codes[2], slots.keys.single { slots[it] == 4 }) // tied with code 000006
+            assertEquals(0, slots[codes[4]])
+            assertEquals(0, all["slices"].asJsonArray.last().asJsonObject["slot"].asInt)
+            familyStocks.forEach { assertEquals(slots[it["stockCode"].asString], it["slot"].asInt) }
+            val mixed = all["stocks"].asJsonArray.map { it.asJsonObject }.single { it["stockCode"].asString == codes[6] }
+            assertTrue(mixed["quantity"].isJsonNull)
+            assertEquals("200", mixed["valueKrw"].asString) // verified subset
+            val absent = snapshot.replace("""{"date":"2025-12-30","currency":"KRW","prices":{$prices}}""","null")
+            java.nio.file.Files.writeString(path, absent)
+            assertEquals("UNAVAILABLE", filter("ALL")["coverage"].asString)
+            assertTrue(filter("ALL")["totalValueKrw"].isJsonNull)
+            java.nio.file.Files.writeString(path, snapshot.replace("2025-12-30","2026-12-01"))
+            assertEquals("SERVICE_UNAVAILABLE", get("members/one/holdings?year=2026",503)["code"].asString)
+        } finally { java.nio.file.Files.deleteIfExists(path) }
+    }
+    @Test fun portfolioPreservesUnresolvedStocksUnknownFamilyAndEmptyResults() {
+        val self = Position("005930", "가상", "self", "SELF")
+        val unknownFamily = self.copy(relationship = "FAMILY", owner = "relative")
+        val unmapped = self.copy(code = null)
+        val rows = listOf(Holding(self, 0), Holding(unknownFamily, null, "0.0123456789"),
+            Holding(unmapped, 1), Holding(unmapped, 3))
+        fun filters(rows: List<Holding>, currency: String) = com.google.gson.GsonBuilder().serializeNulls().create()
+            .toJsonTree(portfolio(rows, ClosingSession("2025-12-30",currency,mapOf("005930" to 1000))))
+            .asJsonObject["filters"].asJsonObject
+        val groups = filters(rows,"KRW")
+        val all = groups["ALL"].asJsonObject
+        assertEquals("12.3456789", all["totalValueKrw"].asString)
+        assertEquals(3, all["stocks"].asJsonArray.size())
+        assertEquals(3, all["stocks"].asJsonArray.map { it.asJsonObject["stockKey"].asString }.distinct().size)
+        assertEquals(2, all["excludedRowCount"].asInt)
+        assertTrue(groups["FAMILY"].asJsonObject["totalValueKrw"].isJsonNull)
+        assertEquals(1, groups["FAMILY"].asJsonObject["excludedRowCount"].asInt)
+        val none = filters(listOf(Holding(self,0)),"KRW")["ALL"].asJsonObject
+        assertEquals("0", none["totalValueKrw"].asString)
+        assertEquals(0, none["slices"].asJsonArray.size())
+        assertTrue(filters(rows,"USD")["ALL"].asJsonObject["totalValueKrw"].isJsonNull)
+        assertEquals("0", filters(emptyList(),"KRW")["ALL"].asJsonObject["totalValueKrw"].asString)
+        val report = assemblyExamples.years.first()
+        assertNull(assemblyExamples.detail(report, report.members.single { it.holdings == null })["portfolio"])
+    }
+
     @Test fun exactFractionKeepsOriginalPrecisionAndLegacyWholeShares() {
         val path = java.nio.file.Files.createTempFile("fraction", ".json")
         val api = configuredAssemblyApi(path.toString())

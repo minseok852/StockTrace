@@ -77,7 +77,16 @@ private fun decode(root: JsonObject): AssemblyReports {
         val date = LocalDate.parse(annual.field("referenceDate").text())
         val members = annual.field("members").asJsonArray.map { decodeMember(it.asJsonObject, stocks.keys, mode, year.asInt) }
         require(members.distinctBy { it.id }.size == members.size)
-        AnnualReport(year.asInt, date.toString(), mode, members)
+        val session = annual.get("closingSession")?.takeUnless { it.isJsonNull }?.asJsonObject?.let { quotes ->
+            val tradingDay = LocalDate.parse(quotes.field("date").text())
+            require(!tradingDay.isAfter(date))
+            val prices = quotes.field("prices").asJsonObject.entrySet().associate { (code, close) ->
+                require(code.matches(stockCodePattern) && close.isJsonPrimitive && close.asJsonPrimitive.isNumber)
+                code to close.toString().toLong().also { require(it > 0) }
+            }
+            ClosingSession(tradingDay.toString(), quotes.field("currency").text(), prices)
+        }
+        AnnualReport(year.asInt, date.toString(), mode, members, session)
     }
     require(years.distinctBy { it.year }.size == years.size)
     require(years.map { it.mode }.distinct().size <= 1)
@@ -113,7 +122,9 @@ private fun decodeMember(row: JsonObject, codes: Set<String>, mode: String, year
         }
         val exact = entry.get("quantityExact")?.takeUnless { it.isJsonNull }?.text()
         require(exact == null || (qty == null && exact.matches(Regex("(0|[1-9][0-9]*)\\.[0-9]+"))))
-        Holding(Position(code, position.field("name").text(), position.field("owner").text(), relationship), qty, exact)
+        val familyRole = entry.get("familyRole")?.takeUnless { it.isJsonNull }?.text()
+        require(familyRole == null || (relationship == "FAMILY" && familyRole in setOf("CHILD", "OTHER_FAMILY")))
+        Holding(Position(code, position.field("name").text(), position.field("owner").text(), relationship), qty, exact, familyRole)
     }
     val url = row.optionalText("url")
     if (mode == "OFFICIAL" && holdings != null) {

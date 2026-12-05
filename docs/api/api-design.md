@@ -275,6 +275,20 @@ DART 표본 10건의 대표 행 14개를 대조한 기록과 위의 보유량 �
 
 정당 ID와 의원 ID는 표시명과 독립적인 문자열이다. 수량 및 수량 차이는 Long, 의원·종목 수는 Int, 연도는 네 자리 정수다. 명단의 선택적 `reportStatus` 필터는 `LINKED/UNLINKED`를 받으며 생략하면 두 상태를 모두 조회한다.
 
+**개인 신고의 종목별 평가액**
+
+개인 상세는 이번 신고가 연결됐을 때 `portfolio`를 함께 반환한다. 미연결은 null이며 구버전은 필드를 생략한다. 필터를 바꿔도 추가 요청은 없다.
+
+| 필드 | 의미 |
+|---|---|
+| `priceDate, currency` | 신고 기준일을 위해 확인한 종가 거래일과 평가 통화 KRW. 해당 종가 자료가 없으면 날짜는 null이다. |
+| `filters.ALL / SELF / FAMILY` | 전체 명의, 의원 본인, 배우자·자녀. 부모의 신고 행은 전체에 포함한다. 가족의 세부 관계가 없으면 해당 행은 가족 필터의 미확인 범위에 남긴다. |
+| 각 필터의 `coverage, totalValueKrw, excludedRowCount` | 이번 공개에서 구조화한 행을 기준으로 전부 평가되면 COMPLETE, 일부만 평가되면 PARTIAL, 평가 가능한 행이 없고 미확인이 있으면 UNAVAILABLE이다. 확인한 부분의 합계는 원 단위 십진 문자열, 전부 미평가는 null, 확인된 빈 필터는 "0"이다. 제외 수는 미확인 원문 행 수다. |
+| `stocks[]` | 필터 내 전체 목록. 같은 종목코드의 행은 합산하고 종목 미식별 행은 개별로 유지한다. `stockKey, stockCode?, stockName, slot, quantity?, owners[{relationship,quantity?}], closePriceKrw?, valueKrw?, percent?, excludedRowCount`를 제공한다. 명의별 수량이 전부 확인된 경우에만 해당 합계 수량이 있다. 관계는 SELF/SPOUSE/CHILD/OTHER_FAMILY/FAMILY_UNKNOWN이다. |
+| `slices[]` | 양수 평가액을 가진 종목의 `slot, stockCode?, stockName, valueKrw, percent`. 전체 평가액 상위 5종목의 슬롯 1~5는 필터가 바뀌어도 유지된다. 다른 종목은 슬롯 0의 기타 조각으로 합산해 마지막에 둔다. |
+
+수량과 가격·금액 및 퍼센트는 십진 문자열이다. 서버가 이번 신고의 각 명의별 정확 수량에 해당 종목의 국내 종가를 곱한다. 전년 전용 행은 대상 밖이다. 종목·수량·원화 종가가 확인된 행의 평가액만 해당 필터의 합계와 비율 분모에 포함한다. 분모가 0이거나 없으면 비율은 null이다. 유한하지 않은 나눗셈 결과는 DECIMAL128 정밀도로 제공한다. 목록과 범례는 선택한 필터의 평가액 내림차순, 동률은 종목 키 오름차순이며 미평가 행은 목록 끝에 둔다.
+
 **집계와 빈 상태**
 
 - 개인 상세 행의 선택 필드 `sharesExact: String?`은 PDF에서 확인한 이번 소수 주 수량을 지수·콤마 없는 십진 문자열로 제공한다. 예를 들어 `shares=null, sharesExact="10.709951"`이다. 같은 명의·종목의 복수 행은 수량을 모두 확인했을 때만 정확히 합산한다. 앱은 `sharesExact`, 정수 `shares`, 수량 미확인 순으로 읽는다. 명시적 0주는 `shares=0`이다. 이전 서버의 필드 누락은 null과 같다. 직전 수량·증감과 정당·종목 집계는 기존 정수 계약을 사용한다.
