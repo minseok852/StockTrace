@@ -67,10 +67,14 @@ internal class AssemblyRepository(private val api: AccountStocks) {
                     body.long("shares"), body.coverage(), rows.map(::partyHolding))
             }
             is AssemblyQuery.Members -> {
-                val members = rows.map(::member)
+                val members = rows.map { row ->
+                    val identity = member(row)
+                    if (query.stockCode == null) identity else identity.copy(shares = row.long("shares")?.also { require(it > 0) })
+                }
                 require(members.all { query.partyId == null || it.partyId == query.partyId })
                 require(members.all { query.reportStatus == null || it.reportStatus == query.reportStatus })
-                AssemblyResult.Members(members, requireNotNull(body.int("total")), next)
+                val coverage = if (query.stockCode != null && body.optional("coverage") != null) body.coverage() else null
+                AssemblyResult.Members(members, requireNotNull(body.int("total")), next, coverage)
             }
             is AssemblyQuery.Holdings -> {
                 val member = member(body)

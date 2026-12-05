@@ -121,7 +121,7 @@ private class AssemblyController(private val api: AssemblyRepository, private va
 
     private fun appendPages(previous: AssemblyResult?, next: AssemblyResult): AssemblyResult = when {
         previous is AssemblyResult.Members && next is AssemblyResult.Members -> {
-            require(previous.total == next.total)
+            require(previous.total == next.total && previous.coverage == next.coverage)
             next.copy(items = (previous.items + next.items).distinctBy { it.memberId })
         }
         previous is AssemblyResult.Stocks && next is AssemblyResult.Stocks -> {
