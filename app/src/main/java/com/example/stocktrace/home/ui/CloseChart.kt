@@ -39,9 +39,13 @@ internal fun dateLabel(date: String, today: String): String {
 }
 
 internal fun chartDates(chart: StockChart, filedOn: String?, today: String): List<String> {
-    val extra = filedOn ?: today.takeIf { it == chart.to }
+    if (filedOn == null && chart.weekdays.isNotEmpty()) return chart.weekdays
+    val extra = filedOn ?: chart.pendingDate(filedOn, today)
     return (chart.points.map { it.date } + listOfNotNull(extra)).distinct().sorted()
 }
+
+internal fun StockChart.pendingDate(filedOn: String?, today: String): String? =
+    today.takeIf { filedOn == null && weekdays.isEmpty() && it == to && points.none { p -> p.date == today } }
 
 internal fun periodLabel(days: Int) = if (days == 365) "1년" else "${days}일"
 
@@ -78,7 +82,7 @@ internal fun CloseChart(chart: StockChart, filedOn: String?, today: String, sele
     if (dates.isEmpty()) return
     val current = selectedDate?.takeIf { it in dates } ?: filedOn ?: points.lastOrNull()?.date ?: dates.last()
     val index = dates.indexOf(current)
-    val pending = today.takeIf { filedOn == null && it == chart.to && it !in byDate }
+    val pending = chart.pendingDate(filedOn, today)
     val color = StockTraceColors.selectedText
     val position = remember(dates) { dates.withIndex().associate { it.value to it.index } }
     val low = points.minOfOrNull { it.priceKrw } ?: 0

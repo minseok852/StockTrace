@@ -22,4 +22,13 @@ class DetailChartDatesTest {
         assertEquals(listOf("2026-11-27", "2026-11-28", "2026-11-30"),
             chartDates(chart, "2026-11-28", "2026-12-01"))
     }
+
+    @Test fun closedWeekIncludesFiveLabelsButOnlyPublishedPrices() {
+        val weekdays = (21..25).map { "2026-12-$it" }
+        val week = chart.copy(from = weekdays.first(), to = weekdays.last(), weekdays = weekdays,
+            points = listOf(ClosePoint(weekdays.first(), 269000)))
+        assertEquals(weekdays, chartDates(week, null, "2026-12-26"))
+        assertNull(week.pendingDate(null, "2026-12-25"))
+        assertEquals("2026-12-01", chart.pendingDate(null, "2026-12-01"))
+    }
 }

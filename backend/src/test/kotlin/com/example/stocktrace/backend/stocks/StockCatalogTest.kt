@@ -34,6 +34,19 @@ class StockCatalogTest {
         assertNull(catalog.chart("999999", today))
     }
 
+    @Test fun closedDaysShowTheLastMondayToFridayWindowWithoutInventingCloses() {
+        for (day in listOf("2026-08-15", "2026-08-16", "2026-08-17")) {
+            val chart = catalog.chart("005930", LocalDate.parse(day), days = 7)!!
+            assertEquals(ChartPeriod("2026-08-10", "2026-08-14"), chart.period)
+            assertEquals("UNAVAILABLE", chart.status)
+            assertTrue(chart.points.isEmpty())
+        }
+        val fridayHoliday = catalog.chart("005930", LocalDate.parse("2026-12-25"), days = 7)!!
+        assertEquals(ChartPeriod("2026-12-21", "2026-12-25"), fridayHoliday.period)
+        val tradingDay = catalog.chart("005930", LocalDate.parse("2026-12-01"), days = 7)!!
+        assertEquals(ChartPeriod("2026-11-25", "2026-12-01"), tradingDay.period)
+    }
+
     @Test fun batchAndSearchValidateLimitsBeforeRemovingDuplicates() {
         val fifty = List(50) { "005930" }.joinToString(",")
         assertEquals(1, catalog.page(mapOf("codes" to fifty)).total)

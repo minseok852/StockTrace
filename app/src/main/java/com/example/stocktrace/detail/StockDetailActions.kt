@@ -11,7 +11,7 @@ internal enum class DetailArea { QUOTE, CHART, DISCLOSURES, TRADES, ASSEMBLY, ME
 
 internal data class ClosePoint(val date: String, val priceKrw: Long)
 internal data class StockChart(val from: String, val to: String, val source: String, val status: String,
-    val points: List<ClosePoint>)
+    val points: List<ClosePoint>, val weekdays: List<String> = emptyList())
 internal data class DetailPage<T>(val items: List<T>, val nextCursor: String?, val total: Int? = null,
     val from: String? = null, val to: String? = null)
 internal data class TradePreview(val rowNo: Int, val reason: String?, val changedOn: String?,
