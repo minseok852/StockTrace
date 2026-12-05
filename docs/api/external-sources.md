@@ -116,3 +116,7 @@ python tools/collect-disclosure-basis.py basis.tsv 2026-11-18 2026-11-26 KR74718
 | Cloud Firestore 26.0.1 | [배포 POM](https://dl.google.com/dl/android/maven2/com/google/firebase/firebase-firestore/26.0.1/firebase-firestore-26.0.1.pom)이 지정한 Apache 전문과 소스 JAR의 저작권 고지를 포함한다. 이 AAR의 `third_party_licenses.txt`는 0바이트다. |
 | Firebase Authentication 24.0.1 및 Google ID 1.1.1 | 두 배포 POM이 지정한 Android SDK 약관 영문(2026-04-28)과 각 AAR의 서로 다른 `third_party_licenses.txt` 전문을 별도로 동봉한다. [Auth POM](https://dl.google.com/dl/android/maven2/com/google/firebase/firebase-auth/24.0.1/firebase-auth-24.0.1.pom) · [Google ID POM](https://dl.google.com/dl/android/maven2/com/google/android/libraries/identity/googleid/googleid/1.1.1/googleid-1.1.1.pom) · [약관 원문](https://developer.android.com/studio/terms.html?hl=en) |
 | Kotlin Standard Library 2.2.10 | Apache 전문, JetBrains의 저작권, 공통·JVM 표준 라이브러리에 적용되는 GWT·ThreeTenBP·Guava·Boost 저작권 및 고지를 담았다. [2.2.10 라이선스 및 적용 경로](https://github.com/JetBrains/kotlin/tree/v2.2.10/license) |
+
+## 홈 헤더 로고
+
+홈 헤더의 `stocktrace_home_logo.xml`은 승인된 Figma SVG의 두 경로를 담은 Android 벡터다. 195 × 41dp 뷰포트에서 심볼의 청록색(#126457)과 투명한 부분, 워드마크의 글자 윤곽과 색(#191F28)을 원본과 대조했다. [Figma 로고 원본](https://www.figma.com/design/vffh5rjHdioDiQrClJd0XX/StockTrace?node-id=375-942)

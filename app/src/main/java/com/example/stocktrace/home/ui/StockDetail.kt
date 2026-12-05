@@ -3,6 +3,7 @@ package com.example.stocktrace.home.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,6 +28,7 @@ internal fun StockDetail(code: String, state: StockDetailState, onOpened: (Strin
                          retry: (DetailArea) -> Unit, more: (DetailArea) -> Unit, openMembers: () -> Unit,
                          showChart: (String?) -> Unit = {}, showChartDays: (Int) -> Unit = {},
                          loadReceipt: (String) -> Unit = {}, retryReceipt: (String) -> Unit = {},
+                         selectSide: (TradeSide) -> Unit = {},
                          heart: @Composable (String) -> Unit) {
     val content = state.takeIf { it.code == code } ?: StockDetailState(code)
     var recorded by rememberSaveable(code) { mutableStateOf(false) }
@@ -45,14 +47,15 @@ internal fun StockDetail(code: String, state: StockDetailState, onOpened: (Strin
     var selectedDate by rememberSaveable(code, content.chartDays, filedOn) { mutableStateOf<String?>(null) }
     val date = selectedDate ?: filedOn ?: chart?.points?.lastOrNull()?.date?.takeIf { stock?.price != null }
     val point = chart?.points?.find { it.date == date }
-    var expanded by rememberSaveable(code, content.side, content.to) { mutableStateOf(false) }
-    var selected by rememberSaveable(code, content.side, content.to) { mutableStateOf<String?>(null) }
+    var expanded by rememberSaveable(code) { mutableStateOf(false) }
+    var selected by rememberSaveable(code) { mutableStateOf<String?>(null) }
     fun selectReport(id: String, filedOn: String) {
         selected = id
         showChart(filedOn)
         scope.launch { list.scrollToItem(0) }
     }
-    var visible by rememberSaveable(code, content.side, content.to) { mutableIntStateOf(3) }
+    var visible by rememberSaveable(code) { mutableIntStateOf(3) }
+    var visibleRanked by rememberSaveable(code, content.side, content.to) { mutableIntStateOf(3) }
     var showMembers by rememberSaveable(code) { mutableStateOf(false) }
     LaunchedEffect(showMembers, content.assembly.data) {
         if (showMembers && (content.assembly.data?.holderCount ?: 0) > 0) openMembers()
@@ -64,7 +67,7 @@ internal fun StockDetail(code: String, state: StockDetailState, onOpened: (Strin
             Text("기업 상세", style = StockTraceType.stockName)
         }
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(if (content.side == null) 5.dp else 8.dp)) {
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
             item("quote") {
                 if (stock != null) QuoteSummary(stock, date, point, date != null && date == chart?.pendingDate(filedOn, today), heart)
                 SectionStatus(content.quote, "기업 상세", { retry(DetailArea.QUOTE) })
@@ -81,74 +84,76 @@ internal fun StockDetail(code: String, state: StockDetailState, onOpened: (Strin
                 SectionStatus(content.chart, "종가 차트", { retry(DetailArea.CHART) })
             }
             item("reports-title") { DetailHeading("임원·주요주주 거래 내역") }
-            val side = content.side
-            if (side == null) {
-                val section = content.disclosures
-                val page = section.data
-                item("reports-status") {
-                    page?.let {
-                        if (it.items.isEmpty()) Note("이 기업에 등록된 공시가 없어요.")
-                        else HeaderPair("직전 보고 대비 보유량 변화", it.total?.let { total -> "공시 ${total.grouped()}건" }.orEmpty())
-                    }
-                    SectionStatus(section, "기업 공시", { retry(DetailArea.DISCLOSURES) })
+            val disclosures = content.disclosures
+            val reportPage = disclosures.data
+            item("reports-status") {
+                reportPage?.let {
+                    if (it.items.isEmpty()) Note("이 기업에 등록된 공시가 없어요.")
+                    else HeaderPair("직전 보고 대비 보유량 변화", it.total?.let { total -> "공시 ${total.grouped()}건" }.orEmpty())
                 }
-                val reports = page?.items.orEmpty()
-                val shown = reports.take(visible)
-                val maximum = shown.maxOfOrNull { kotlin.math.abs(it.report.holdingDeltaShares?.toDouble() ?: 0.0) } ?: 0.0
-                items(shown, key = { "report-" + it.report.receiptNo }) { report ->
-                    val receipt = report.report.receiptNo
-                    LaunchedEffect(receipt) { loadReceipt(receipt) }
-                    ReportSummary(report, maximum, content.receipts[receipt], receipt == selected,
-                        { selectReport(receipt, report.report.filedOn) }, { retryReceipt(receipt) })
-                }
-                if (shown.isNotEmpty()) item("toggle-rows") {
-                    Box(Modifier.fillMaxWidth().background(StockTraceColors.card, StockTraceShapes.card)
-                        .open { expanded = !expanded }.semantics { stateDescription = if (expanded) "펼쳐짐" else "접힘" }
-                        .heightIn(min = StockTraceLayout.touchTarget), contentAlignment = Alignment.Center) {
-                        Text(if (expanded) "거래 접기" else "거래 더 보기", style = StockTraceType.actionLabel)
-                    }
-                }
-                if (expanded) shown.forEach { disclosure ->
-                    val receipt = disclosure.report.receiptNo
-                    val transactions = content.receipts[receipt]
-                    item("rows-$receipt") {
-                        LaunchedEffect(receipt) { loadReceipt(receipt) }
-                        Column(Modifier.padding(horizontal = 12.dp)) {
-                            Text(disclosure.report.filedOn.replace('-', '.') + " 접수 · " +
-                                (disclosure.report.reporterName ?: "보고자 미확인"), style = StockTraceType.optionLabel)
-                            ReceiptStatus(transactions) { retryReceipt(receipt) }
-                        }
-                    }
-                    items(transactions?.data?.rows.orEmpty(), key = { "row-$receipt-${it.rowNo}" }) { trade ->
-                        ReceiptRow(trade)
-                    }
-                }
-                item("more-reports") { PageButton(page, visible, section, "공시 더 보기") {
-                    if (visible >= reports.size) more(DetailArea.DISCLOSURES)
-                    visible += 20
-                } }
-            } else {
-                val section = content.trades
-                val page = section.data
-                val rows = page?.items.orEmpty()
-                item("trades-status") {
-                    Text("최근 30일 · " + if (side == TradeSide.BUY) "장내매수" else "장내매도",
-                        Modifier.background(StockTraceColors.selectedBackground, StockTraceShapes.badge).padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = StockTraceType.actionLabel, color = StockTraceColors.selectedText)
-                    val period = listOfNotNull(page?.from, page?.to ?: content.to).joinToString(" ~ ")
-                    if (period.isNotEmpty()) Note(if (page?.from != null) "접수일 $period" else "접수 종료일 $period")
-                    if (page != null && rows.isEmpty()) Note("이 기간 순위에 반영된 거래가 없어요.")
-                    SectionStatus(section, "순위 반영 거래", { retry(DetailArea.TRADES) })
-                }
-                items(rows.take(visible), key = { "${it.receiptNo}-${it.rowNo}" }) { row ->
-                    val id = "${row.receiptNo}-${row.rowNo}"
-                    RankedTradeCard(row, id == selected) { selectReport(id, row.filedOn) }
-                }
-                item("more-trades") { PageButton(page, visible, section, "거래 더 보기") {
-                    if (visible >= rows.size) more(DetailArea.TRADES)
-                    visible += 20
-                } }
+                SectionStatus(disclosures, "기업 공시", { retry(DetailArea.DISCLOSURES) })
             }
+            val reports = reportPage?.items.orEmpty()
+            val shown = reports.take(visible)
+            val maximum = shown.maxOfOrNull { kotlin.math.abs(it.report.holdingDeltaShares?.toDouble() ?: 0.0) } ?: 0.0
+            items(shown, key = { "report-" + it.report.receiptNo }) { report ->
+                val receipt = report.report.receiptNo
+                LaunchedEffect(receipt) { loadReceipt(receipt) }
+                ReportSummary(report, maximum, content.receipts[receipt], receipt == selected,
+                    { selectReport(receipt, report.report.filedOn) }, { retryReceipt(receipt) })
+            }
+            if (shown.isNotEmpty()) item("toggle-rows") {
+                Box(Modifier.fillMaxWidth().background(StockTraceColors.card, StockTraceShapes.card)
+                    .open { expanded = !expanded }.semantics { stateDescription = if (expanded) "펼쳐짐" else "접힘" }
+                    .heightIn(min = StockTraceLayout.touchTarget), contentAlignment = Alignment.Center) {
+                    Text(if (expanded) "거래 접기" else "거래 더 보기", style = StockTraceType.actionLabel)
+                }
+            }
+            if (expanded) shown.forEach { disclosure ->
+                val receipt = disclosure.report.receiptNo
+                val transactions = content.receipts[receipt]
+                item("rows-$receipt") {
+                    LaunchedEffect(receipt) { loadReceipt(receipt) }
+                    Column(Modifier.padding(horizontal = 12.dp)) {
+                        Text(disclosure.report.filedOn.replace('-', '.') + " 접수 · " +
+                            (disclosure.report.reporterName ?: "보고자 미확인"), style = StockTraceType.optionLabel)
+                        ReceiptStatus(transactions) { retryReceipt(receipt) }
+                    }
+                }
+                items(transactions?.data?.rows.orEmpty(), key = { "row-$receipt-${it.rowNo}" }) { trade ->
+                    ReceiptRow(trade)
+                }
+            }
+            item("more-reports") { PageButton(reportPage, visible, disclosures, "공시 더 보기") {
+                if (visible >= reports.size) more(DetailArea.DISCLOSURES)
+                visible += 20
+            } }
+            val side = content.side
+            val section = content.trades
+            val page = section.data
+            val rows = page?.items.orEmpty()
+            item("trades-status") {
+                DetailHeading("순위에 반영된 거래")
+                Note("마지막 검증 완료 30일")
+                Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TradeSide.entries.forEach { option ->
+                        StockTraceFilterChip(if (option == TradeSide.BUY) "장내매수" else "장내매도",
+                            selected = side == option, onClick = { if (side != option) selectSide(option) })
+                    }
+                }
+                val period = listOfNotNull(page?.from, page?.to ?: content.to).joinToString(" ~ ")
+                if (period.isNotEmpty()) Note(if (page?.from != null) "접수일 $period" else "접수 종료일 $period")
+                if (page != null && rows.isEmpty()) Note("이 기간 순위에 반영된 거래가 없어요.")
+                SectionStatus(section, "순위 반영 거래", { retry(DetailArea.TRADES) })
+            }
+            items(rows.take(visibleRanked), key = { "${it.receiptNo}-${it.rowNo}" }) { row ->
+                val id = "${row.receiptNo}-${row.rowNo}"
+                RankedTradeCard(row, id == selected) { selectReport(id, row.filedOn) }
+            }
+            item("more-trades") { PageButton(page, visibleRanked, section, "순위 거래 더 보기") {
+                if (visibleRanked >= rows.size) more(DetailArea.TRADES)
+                visibleRanked += 20
+            } }
             item("assembly") {
                 val section = content.assembly
                 HorizontalDivider(Modifier.padding(vertical = 10.dp), color = StockTraceColors.divider)

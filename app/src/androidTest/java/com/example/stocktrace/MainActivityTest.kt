@@ -2,6 +2,8 @@ package com.example.stocktrace
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -9,10 +11,18 @@ class MainActivityTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun homeOpensRankingsAndRestoresHomeOnBack() {
-        compose.onNodeWithText("StockTrace").assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("StockTrace", useUnmergedTree = true).assertCountEquals(1)
+        val logo = compose.onNodeWithContentDescription("StockTrace").assertIsDisplayed()
+            .assertWidthIsEqualTo(195.dp).assertHeightIsEqualTo(41.dp)
+            .getUnclippedBoundsInRoot()
+        val search = compose.onNode(hasText("기업명 또는 종목코드 검색") and hasClickAction()).getUnclippedBoundsInRoot()
+        assertEquals(logo.left, search.left)
+        assertEquals(10f, (search.top - logo.bottom).value, 0.5f)
+        compose.onNodeWithText("StockTrace", useUnmergedTree = true).assertDoesNotExist()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("전체 보기"))
         compose.onNodeWithText("전체 보기").performClick()
         compose.onNodeWithText("전체 추적 종목").assertIsDisplayed()
+        compose.onNodeWithContentDescription("StockTrace").assertDoesNotExist()
         compose.onNodeWithText("급하락").performClick().assertIsSelected()
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("거래량순"))

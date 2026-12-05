@@ -26,23 +26,22 @@ private class StockDetailController(private val api: StockDetailRepository, priv
     private val jobs = mutableMapOf<DetailArea, Job>()
     private val receiptJobs = mutableMapOf<String, Job>()
 
-    override fun open(code: String, side: TradeSide?, to: String?) {
+    override fun open(code: String, side: TradeSide, to: String?) {
         require(code.matches(Regex("[0-9A-Z]{6}")))
-        require((side == null && to == null) || (side != null && to?.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) == true))
+        require(to == null || to.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")))
         if (current.code == code) {
-            if (current.side == side && current.to == to) return
+            if (current.side == side && (to == null || current.to == to)) return
             jobs.remove(DetailArea.TRADES)?.cancel()
-            jobs.remove(DetailArea.DISCLOSURES)?.cancel()
-            showChart(null)
-            current = current.copy(side = side, to = to, disclosures = HomeSection(), trades = HomeSection())
+            current = current.copy(side = side, to = to ?: current.to, trades = HomeSection())
         } else {
             close()
             current = StockDetailState(code, side, to)
             retry(DetailArea.QUOTE)
             retry(DetailArea.CHART)
             retry(DetailArea.ASSEMBLY)
+            retry(DetailArea.DISCLOSURES)
         }
-        retry(if (side == null) DetailArea.DISCLOSURES else DetailArea.TRADES)
+        retry(DetailArea.TRADES)
     }
 
     override fun close() {
@@ -125,13 +124,14 @@ private class StockDetailController(private val api: StockDetailRepository, priv
                 val days = current.chartDays
                 load(area, current.chart, { api.chart(code, filedOn, days) }) { current = current.copy(chart = it) }
             }
-            DetailArea.DISCLOSURES -> if (current.side == null) {
+            DetailArea.DISCLOSURES ->
                 page(area, current.disclosures, cursor, { api.disclosures(code, cursor) }) { current = current.copy(disclosures = it) }
-            }
             DetailArea.TRADES -> {
-                val side = current.side ?: return
-                val to = current.to ?: return
-                page(area, current.trades, cursor, { api.trades(code, side, to, cursor) }) { current = current.copy(trades = it) }
+                val side = current.side
+                val to = current.to
+                page(area, current.trades, cursor, { api.trades(code, side, to, cursor) }) {
+                    current = current.copy(to = it.data?.to ?: to, trades = it)
+                }
             }
             DetailArea.ASSEMBLY -> load(area, current.assembly, { api.assembly(code) }) {
                 if (current.assembly.data != it.data) {

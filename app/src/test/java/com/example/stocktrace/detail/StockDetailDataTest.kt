@@ -191,8 +191,8 @@ class StockDetailDataTest {
             actions.open(code)
             actions.open(code)
             val initial = actions.state.first { it.quote.data != null && it.chart.failure != null &&
-                it.disclosures.data != null && it.assembly.data != null }
-            assertEquals(5,requests.size)
+                it.disclosures.data != null && it.assembly.data != null && it.trades.failure != null }
+            assertEquals(6,requests.size)
             assertEquals(4.55.toBigDecimal(), initial.quote.data!!.changePercent)
             assertEquals(503, initial.chart.failure!!.httpStatus)
             assertEquals("PARTIAL", initial.assembly.data!!.coverage)
@@ -248,6 +248,7 @@ class StockDetailDataTest {
             when (path) {
                 "/stocks/$code" -> 200 to company
                 "/stocks/$code/chart?days=7" -> 200 to """{"stockCode":"000660","period":$period,"source":"s","status":"AVAILABLE","points":[]}"""
+                "/disclosures?stockCode=$code&limit=20" -> 200 to """{"counts":{"total":1},"items":[$report],"nextCursor":null}"""
                 query -> 200 to """{"period":$period,"items":[{"stockCode":"005930","tradeType":"SELL","reason":"장내매도"}],"nextCursor":null}"""
                 "/assembly/years" -> 200 to years
                 else -> 404 to """{"code":"NOT_FOUND"}"""
@@ -264,7 +265,7 @@ class StockDetailDataTest {
             assertEquals(2026,state.assembly.data.year)
             assertNull(state.assembly.data?.holderCount)
             assertTrue(query in requests)
-            assertFalse(requests.any { it.startsWith("/disclosures") })
+            assertEquals("20261127000001", actions.state.first { it.disclosures.data != null }.disclosures.data!!.items.single().report.receiptNo)
         }
     }
 
@@ -315,6 +316,74 @@ class StockDetailDataTest {
             assertEquals(1,requests.count { it == "/stocks/$code" })
             assertEquals(1,requests.count { it == "/stocks/$code/chart?days=7" })
             assertEquals(1,requests.count { it == "/assembly/years" })
+        }
+    }
+
+    @Test fun changingSideBeforeWindowResolvesCannotPublishTheLateBuyPeriod() {
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        testServer({ url ->
+            when {
+                url.contains("tradeType=BUY") -> {
+                    entered.complete(Unit)
+                    release.await(4, TimeUnit.SECONDS)
+                    200 to """{"period":$period,"items":[]}"""
+                }
+                url.contains("tradeType=SELL") -> 200 to """{"period":{"from":"2026-11-03","to":"2026-12-02"},"items":[]}"""
+                else -> 404 to "{}"
+            }
+        }) { actions, requests ->
+            try {
+                actions.open("329180")
+                entered.await()
+                actions.open("329180", TradeSide.SELL)
+                val sell = actions.state.first { it.trades.data != null }
+                assertEquals("2026-12-02", sell.to)
+                release.countDown()
+                actions.open("329180", TradeSide.SELL)
+                assertEquals(TradeSide.SELL, actions.state.value.side)
+                assertEquals(2, requests.count { it.contains("period=LATEST_COMPLETE") })
+                assertEquals(1, requests.count { it.startsWith("/disclosures?") })
+            } finally { release.countDown() }
+        }
+    }
+
+    @Test fun ordinaryEntryLoadsOnlyBuysThenPinsTheReturnedWindowForPagingAndSells() {
+        val stock = "329180"
+        val path = "/insider-trades?stockCode=$stock&days=30&tradeType="
+        val buy = path + "BUY&scope=RANKED_EXECUTIVES&"
+        val sell = path + "SELL&scope=RANKED_EXECUTIVES&to=2026-11-28&limit=20"
+        val latest = buy + "period=LATEST_COMPLETE&limit=20"
+        val pageTwo = buy + "to=2026-11-28&limit=20&cursor=next"
+        val attempts = AtomicInteger()
+        val row = """{"stockCode":"$stock","tradeType":"BUY","rowNo":1,"receiptNo":"20261127000002",
+            "filedOn":"2026-11-27","reason":"장내매수","deltaShares":10}"""
+        testServer({ url ->
+            when (url) {
+                latest -> if (attempts.incrementAndGet() == 1) 503 to "{}"
+                    else 200 to """{"period":$period,"items":[$row],"nextCursor":"next"}"""
+                pageTwo, sell -> 200 to """{"period":$period,"items":[],"nextCursor":null}"""
+                else -> 404 to "{}"
+            }
+        }) { actions, requests ->
+            actions.open(stock)
+            assertEquals(TradeSide.BUY, actions.state.value.side)
+            actions.state.first { it.trades.failure?.httpStatus == 503 }
+            assertNull(actions.state.value.trades.data)
+            actions.retry(DetailArea.TRADES)
+            val verified = actions.state.first { it.trades.data?.nextCursor == "next" }
+            assertEquals("2026-11-28", verified.to)
+            actions.open(stock)
+            actions.loadMore(DetailArea.TRADES)
+            actions.state.first { it.trades.data?.nextCursor == null && it.trades.data != null }
+            assertEquals(1, requests.count { it == pageTwo })
+            actions.open(stock, TradeSide.SELL)
+            val empty = actions.state.first { it.side == TradeSide.SELL && it.trades.data != null }
+            assertTrue(empty.trades.data!!.items.isEmpty())
+            assertNull(empty.trades.failure)
+            assertEquals(2, attempts.get())
+            assertEquals(1, requests.count { it == sell })
+            assertEquals(1, requests.count { it == "/disclosures?stockCode=$stock&limit=20" })
         }
     }
 }

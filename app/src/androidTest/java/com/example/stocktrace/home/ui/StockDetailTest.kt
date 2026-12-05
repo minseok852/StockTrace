@@ -173,13 +173,17 @@ class StockDetailTest {
         compose.onAllNodesWithText("종가 대기").assertCountEquals(2)
     }
 
-    @Test fun expandingReceiptShowsAllRowsThenCollapsingKeepsSummary() {
-        val report = RecentDisclosure("receipt", "2026-09-21", "005380", "검증 기업", "검증자", null, false, 35, "INCREASE")
+    @Test fun ordinaryEntryCanExpandAndCollapseIssuerReceipt() = verifyIssuerReceipt(null)
+
+    @Test fun rankingEntryCanExpandIssuerReceiptAndStillSeeRankedTradeSection() = verifyIssuerReceipt(TradeSide.SELL)
+
+    private fun verifyIssuerReceipt(side: TradeSide?) {
+        val report = RecentDisclosure("receipt", "2026-09-21", "000660", "SK하이닉스", "검증자", null, false, 35, "INCREASE")
         val rows = (1..11).map { number -> ReceiptTrade(number, "2026-09-04", "우선주", "장내매수", 1, (1000 + number).toBigDecimal()) }
-        val state = StockDetailState("005380",
+        val state = StockDetailState("000660", side = side ?: TradeSide.BUY, to = side?.let { "2026-09-21" },
             receipts = mapOf("receipt" to HomeSection(data = ReceiptTransactions("receipt", rows))),
             disclosures = HomeSection(data = DetailPage(listOf(IssuerDisclosure(report, emptyList(), 11)), null, 1)))
-        compose.runOnUiThread { compose.activity.setContent { StockDetail("005380", state, {}, {}, {}, {}, {}) {} } }
+        compose.runOnUiThread { compose.activity.setContent { StockDetail("000660", state, {}, {}, {}, {}, {}) {} } }
         val list = compose.onNode(hasScrollToIndexAction())
         list.performScrollToNode(hasText("거래 더 보기"))
         compose.onNodeWithText("주당 1,001~1,011원").assertExists()
@@ -189,6 +193,11 @@ class StockDetailTest {
         list.performScrollToNode(hasText("거래 접기"))
         compose.onNodeWithText("거래 접기").performClick()
         compose.onNodeWithText("주당 1,011원").assertDoesNotExist()
+        list.performScrollToNode(hasText("순위에 반영된 거래"))
+        val buy = compose.onNodeWithText("장내매수")
+        val sell = compose.onNodeWithText("장내매도")
+        if (side == TradeSide.SELL) { sell.assertIsSelected(); buy.assertIsNotSelected() }
+        else { buy.assertIsSelected(); sell.assertIsNotSelected() }
     }
 
     @Test fun collapsedReportsKeepFiveDpBetweenCardsAndTheTradeButton() {

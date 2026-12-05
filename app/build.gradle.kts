@@ -1,6 +1,7 @@
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedDependencyResult
 import org.gradle.api.attributes.Category
+import java.util.Properties
 
 plugins {
     id("com.google.gms.google-services") version "4.6.0" apply false
@@ -27,6 +28,11 @@ if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
+val localSettings = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+
 android {
     namespace = "com.example.stocktrace"
     compileSdk {
@@ -39,7 +45,8 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
-        resValue("string", "account_stock_api", providers.gradleProperty("stocktraceApiUrl").orElse("http://10.0.2.2:8080/api/v1").get())
+        resValue("string", "account_stock_api", providers.gradleProperty("stocktraceApiUrl")
+            .orElse(localSettings.getProperty("stocktraceApiUrl", "http://10.0.2.2:8080/api/v1")).get())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -47,7 +47,7 @@ internal fun HomeScreen(state: HomeState, actions: HomeActions, destinations: Ho
     ) {
         if (full == null) {
             item {
-                Text("StockTrace", style = StockTraceType.brand)
+                Image(painterResource(R.drawable.stocktrace_home_logo), contentDescription = "StockTrace")
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth().background(StockTraceColors.card, StockTraceShapes.pill)
                     .open(destinations.search).heightIn(min = StockTraceLayout.searchHeight).padding(horizontal = 16.dp),

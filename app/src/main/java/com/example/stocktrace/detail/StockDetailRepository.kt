@@ -31,18 +31,21 @@ internal class StockDetailRepository(private val api: AccountStocks) {
         return DetailPage(items, response.text("nextCursor"), response.getAsJsonObject("counts").get("total").asInt)
     }
 
-    suspend fun trades(code: String, side: TradeSide, to: String, cursor: String?): DetailPage<RankedTrade> {
-        val path = "/insider-trades?stockCode=$code&days=30&tradeType=$side&scope=RANKED_EXECUTIVES&to=$to"
+    suspend fun trades(code: String, side: TradeSide, to: String?, cursor: String?): DetailPage<RankedTrade> {
+        val window = to?.let { "to=$it" } ?: "period=LATEST_COMPLETE"
+        val path = "/insider-trades?stockCode=$code&days=30&tradeType=$side&scope=RANKED_EXECUTIVES&$window"
         val response = api.request(path + paging(cursor))
         val period = response.getAsJsonObject("period")
-        require(period.required("to") == to)
+        val from = period.required("from")
+        val end = period.required("to")
+        require(from <= end && (to == null || end == to))
         val items = response.rows().map { row ->
             require(row.required("stockCode") == code && row.required("tradeType") == side.name)
             RankedTrade(row.required("receiptNo"), row.get("rowNo").asInt, row.required("filedOn"), row.text("changedOn"),
                 row.text("reporterName"), row.text("position"), row.required("reason"), row.long("deltaShares"),
                 row.number("unitPriceKrw"), row.number("amountKrw"))
         }
-        return DetailPage(items, response.text("nextCursor"), from = period.required("from"), to = to)
+        return DetailPage(items, response.text("nextCursor"), from = from, to = end)
     }
 
     suspend fun receipt(receiptNo: String): ReceiptTransactions {
