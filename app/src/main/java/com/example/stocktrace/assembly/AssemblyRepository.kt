@@ -13,6 +13,8 @@ private val exactChange = Regex("-?[0-9]+(?:\\.[0-9]+)?")
 private fun JsonObject.exactCount(key: String, format: Regex) =
     optional(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf(format::matches)
 
+internal fun JsonObject.reportedDelta() = exactCount("reportedDeltaSharesExact", exactChange)
+
 internal class AssemblyRepository(private val api: AccountStocks) {
     suspend fun years(): List<AssemblyYear> {
         val years = api.request("/assembly/years").rows().map(::annualMetadata)
@@ -81,7 +83,7 @@ internal class AssemblyRepository(private val api: AccountStocks) {
                         row.long("previousShares"), row.long("shares"), row.long("deltaShares"), row.required("comparisonStatus"),
                         ReportPresence.entries.find { it.name == presence } ?: ReportPresence.UNKNOWN,
                         row.exactCount("sharesExact", decimalShareCount), row.exactCount("previousSharesExact", exactPriorCount),
-                        row.exactCount("deltaSharesExact", exactChange))
+                        row.exactCount("deltaSharesExact", exactChange), row.reportedDelta())
                 }, year.verifiedPersonalSource(personal), body.optional("portfolio")?.asJsonObject?.memberPortfolio())
             }
         }
