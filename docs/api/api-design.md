@@ -271,13 +271,34 @@ DART 표본 10건의 대표 행 14개를 대조한 기록과 위의 보유량 �
 | 종목별 탭, 정당별 보유 종목 | `/stocks?year=2026`, 선택적 `partyId` | `items[{stockCode, stockName, holderCount, shares, previousShares, deltaShares}], coverage, nextCursor`. 본인 명의 보유만 합산. 보유 의원 수 내림차순, 동률이면 종목코드순. 정당 상세 상단의 소속 의원 수는 같은 연도의 정당 응답을 쓴다. |
 | 종목별 보유 정당, 기업 상세의 국회의원 영역 | `/stocks/{stockCode}/parties?year=2026` | `stockCode, stockName, holderCount, shares, coverage, items[{partyId, partyName, holderCount, shares}]`. 해당 종목의 보유가 확인된 그룹만 정당 표시순으로 반환한다. 기업 상세는 같은 총인원을 쓰고 ‘의원 목록 보기’는 종목으로 의원 목록을 좁힌다. |
 | 전체·정당 소속 의원 명단, 이름 검색, 종목 보유 의원 | `/members?year=2026`. 선택적 `q, partyId, stockCode` | `total, items[{memberId, name, partyId, partyName, reportStatus}], nextCursor`. 조건은 교집합이다. 이름은 앞뒤 공백 제거 후 접두 일치, 정확 일치 우선 후 이름·ID순. 명단은 신고 미연결 의원도 포함한다. 종목 필터를 주면 본인 보유가 확인된 의원만 반환한다. |
-| 의원 보유 내역, 정당 화면의 신고서 열기 | `/members/{memberId}/holdings?year=2026` | `memberId, name, partyId, partyName, reportStatus, previousYear, sourceUrl, declarationSourceUrl, items`. 각 행은 `{stockCode, stockName, relationship, previousShares, shares, sharesExact, deltaShares, comparisonStatus, reportPresence}`. 소속 의원 전체 명단은 같은 `year, partyId`로 두 신고 상태를 모두 읽는다. 정당 화면의 개별 신고서 바로가기는 명단을 `reportStatus=LINKED`로 좁힐 수 있다. 개인 보유 내역은 선택한 의원 ID와 공개 연도로 조회한다. |
+| 의원 보유 내역, 정당 화면의 신고서 열기 | `/members/{memberId}/holdings?year=2026` | `memberId, name, partyId, partyName, reportStatus, previousYear, sourceUrl, declarationSourceUrl, items`. 각 행은 `{stockCode, stockName, relationship, previousShares, previousSharesExact, shares, sharesExact, deltaShares, deltaSharesExact, reportedDeltaSharesExact, comparisonStatus, reportPresence}`. 소속 의원 전체 명단은 같은 `year, partyId`로 두 신고 상태를 모두 읽는다. 정당 화면의 개별 신고서 바로가기는 명단을 `reportStatus=LINKED`로 좁힐 수 있다. 개인 보유 내역은 선택한 의원 ID와 공개 연도로 조회한다. |
 
 정당 ID와 의원 ID는 표시명과 독립적인 문자열이다. 수량 및 수량 차이는 Long, 의원·종목 수는 Int, 연도는 네 자리 정수다. 명단의 선택적 `reportStatus` 필터는 `LINKED/UNLINKED`를 받으며 생략하면 두 상태를 모두 조회한다.
 
+**개인 신고의 종목별 평가액**
+
+개인 상세는 이번 신고가 연결됐을 때 `portfolio`를 함께 반환한다. 미연결은 null이며 구버전은 필드를 생략한다. 필터를 바꿔도 추가 요청은 없다.
+
+| 필드 | 의미 |
+|---|---|
+| `priceDate, currency` | 신고 기준일을 위해 확인한 종가 거래일과 평가 통화 KRW. 해당 종가 자료가 없으면 날짜는 null이다. |
+| `filters.ALL / SELF / FAMILY` | 전체 명의, 의원 본인, 배우자·자녀. 부모의 신고 행은 전체에 포함한다. 가족의 세부 관계가 없으면 해당 행은 가족 필터의 미확인 범위에 남긴다. |
+| 각 필터의 `coverage, totalValueKrw, excludedRowCount` | 이번 공개에서 구조화한 행을 기준으로 전부 평가되면 COMPLETE, 일부만 평가되면 PARTIAL, 평가 가능한 행이 없고 미확인이 있으면 UNAVAILABLE이다. 확인한 부분의 합계는 원 단위 십진 문자열, 전부 미평가는 null, 확인된 빈 필터는 "0"이다. 제외 수는 미확인 원문 행 수다. |
+| `stocks[]` | 필터 내 전체 목록. 같은 종목코드의 행은 합산하고 종목 미식별 행은 개별로 유지한다. `stockKey, stockCode?, stockName, slot, quantity?, owners[{relationship,quantity?,reportedDeltaSharesExact?}], closePriceKrw?, valueKrw?, percent?, excludedRowCount`를 제공한다. 명의별 수량이 전부 확인된 경우에만 해당 합계 수량이 있다. 관계는 SELF/SPOUSE/CHILD/OTHER_FAMILY/FAMILY_UNKNOWN이다. |
+| `slices[]` | 양수 평가액을 가진 종목의 `slot, stockCode?, stockName, valueKrw, percent`. 전체 평가액 상위 5종목의 슬롯 1~5는 필터가 바뀌어도 유지된다. 다른 종목은 슬롯 0의 기타 조각으로 합산해 마지막에 둔다. |
+
+수량과 가격·금액 및 퍼센트는 십진 문자열이다. 서버가 이번 신고의 각 명의별 정확 수량에 해당 종목의 국내 종가를 곱한다. 전년 전용 행은 대상 밖이다. 종목·수량·원화 종가가 확인된 행의 평가액만 해당 필터의 합계와 비율 분모에 포함한다. 분모가 0이거나 없으면 비율은 null이다. 유한하지 않은 나눗셈 결과는 DECIMAL128 정밀도로 제공한다. 선택 필터의 기본 순서는 평가액 내림차순, 동률은 종목 키 오름차순이며 미평가 행이 뒤를 따른다. `stocks`에서는 해당 필터에 속한 모든 신고 행의 수량이 확인되고 전부 0주인 종목을 끝으로 옮긴다. 두 그룹 안에서는 기본 순서를 보존한다. 수량 미확인 행이 섞인 종목이나 종가가 없는 양수 보유 종목은 원래 그룹에 남는다. 범례와 도넛은 평가액 순서를 유지한다.
+
+**신고서가 직접 기재한 증감**
+
+`items[].reportedDeltaSharesExact`와 `portfolio.filters.*.stocks[].owners[].reportedDeltaSharesExact`는 이번 원문 행의 괄호 안 주 수량이다. 증가·감소는 부호 있는 십진 문자열(예: `"2.50"`, `"-4.167491"`), 명시된 0주는 `"0"`이다. 수량만 기재됐거나 출처가 서로 다르거나 행을 특정할 수 없으면 null이다. 구버전은 필드를 생략한다. 여러 원문 행을 합친 명의·종목 값과 직전 공개에만 있는 행에서도 직접 기재 증감은 null이다.
+
+국내 코드가 없는 종목도 이번 원문 행과 명의가 확인되면 직접 기재 증감을 제공한다. 이 값으로 직전 수량이나 연도 간 연결을 역산하지 않는다. 연도 간 계산값은 `deltaShares` 또는 `deltaSharesExact`에 독립적으로 보존한다. 주 목록에서는 원문 기재값을 먼저 보여 주고, 비교 화면에서 두 값이 다르면 근거를 구분해 표시한다. 값이 같으면 같은 증감을 한 번만 표시한다.
+
 **집계와 빈 상태**
 
-- 개인 상세 행의 선택 필드 `sharesExact: String?`은 PDF에서 확인한 이번 소수 주 수량을 지수·콤마 없는 십진 문자열로 제공한다. 예를 들어 `shares=null, sharesExact="10.709951"`이다. 같은 명의·종목의 복수 행은 수량을 모두 확인했을 때만 정확히 합산한다. 앱은 `sharesExact`, 정수 `shares`, 수량 미확인 순으로 읽는다. 명시적 0주는 `shares=0`이다. 이전 서버의 필드 누락은 null과 같다. 직전 수량·증감과 정당·종목 집계는 기존 정수 계약을 사용한다.
+- 개인 상세 행의 선택 필드 `sharesExact: String?`은 PDF에서 확인한 이번 소수 주 수량을 지수·콤마 없는 십진 문자열로 제공한다. 예를 들어 `shares=null, sharesExact="10.709951"`이다. 같은 명의·종목의 복수 행은 수량을 모두 확인했을 때만 정확히 합산한다. 앱은 `sharesExact`, 정수 `shares`, 수량 미확인 순으로 읽는다. 명시적 0주는 `shares=0`이다. 이전 서버의 필드 누락은 null과 같다. 정당·종목 집계는 기존 정수 계약을 사용한다.
+- 개인 상세의 선택 필드 `previousSharesExact: String?`은 직전 신고의 정밀 수량이고, `deltaSharesExact: String?`는 이번 수량에서 직전 수량을 뺀 부호 있는 십진 문자열이다. 동일 의원·종목코드·명의인·관계가 확인되고 양년 수량이 있으며 어느 한쪽이라도 정밀 수량일 때만 정밀 증감을 제공한다. 예를 들어 직전 `"4.167491"`주와 이번 정수 0주의 증감은 `"-4.167491"`이다. 종목이나 명의인이 미연결이면 같은 이름만으로 짝짓지 않는다. 직전 전용 행에는 직전 정밀 수량이 있어도 증감은 null이다. 양쪽 모두 정수이면 `previousShares, shares, deltaShares`를 그대로 사용한다. 새 필드가 없는 구버전 응답에서도 기존 정수 증감을 읽는다.
 - 개인 신고의 `reportPresence=CURRENT`는 이번 원문에 해당 행이 있다는 의미다. 이번 수량에는 명시적 0과 미기재(null)가 모두 가능하다. 직전 행의 종목을 확인했고 이번 신고에 대응할 수 있는 행이 없으면 `PREVIOUS_ONLY`다. 직전 종목이 미식별이거나 같은 신고 관계에서 종목·명의인 연결이 불확실하면 `UNKNOWN`으로 둔다. 앱은 필드 누락과 모르는 값도 `UNKNOWN`으로 읽는다.
 - 직전 320주이고 이번 수량과 차이가 null인 행은 세 상태 모두 가능하다. 별도 ‘직전 공개에만 확인된 종목’ 목록에는 `PREVIOUS_ONLY` 행만 표시한다. 본인·배우자·가족 관계는 각 행의 `relationship`을 따른다.
 

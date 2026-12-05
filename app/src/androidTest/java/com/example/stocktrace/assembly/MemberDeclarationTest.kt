@@ -1,11 +1,16 @@
 package com.example.stocktrace.assembly
 
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.example.stocktrace.MainActivity
 import com.example.stocktrace.ui.design.StockTraceTheme
@@ -14,6 +19,96 @@ import org.junit.Test
 
 class MemberDeclarationTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test fun explicitZeroIsScopedToTheReportedOwnerAndRemainsNumericInTheComparison() {
+        val member = AssemblyMember("m", "신고자", null, null, "LINKED")
+        val zero = 0.toBigDecimal()
+        val stock = PortfolioStock("005930", "삼성전자", 0, zero, null, null, null,
+            listOf(PortfolioOwner("SPOUSE", zero, "-49.25")))
+        val filter = PortfolioFilter("UNAVAILABLE", null, 1, listOf(stock), emptyList())
+        val portfolio = MemberPortfolio(null, OwnerFilter.entries.associateWith { filter })
+        val row = DeclaredHolding("005930", "삼성전자", "SPOUSE", 50, 0, -50, "DECREASE", ReportPresence.CURRENT,
+            reportedDeltaSharesExact = "-49.25")
+        val result = AssemblyResult.Holdings(member, 2025, null, listOf(row), portfolio = portfolio)
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                StockTraceTheme { MemberDeclarationScreen(AssemblyYear(2026, "2025-12-31", "OFFICIAL"),
+                    result, header = {}, loadState = {}) }
+            }
+        }
+        val list = ui.onNode(hasScrollAction())
+        val card = hasTestTag("assembly-portfolio-stock-005930")
+        list.performScrollToNode(card)
+        ui.onNode(card).assert(hasText("신고 기준일 미보유") and hasText("신고 명의 · 배우자") and hasText("신고서 기재 · 49.25주 감소"))
+        list.performScrollToNode(hasText("직전 신고와 비교 보기"))
+        ui.onNodeWithText("직전 신고와 비교 보기").performClick()
+        list.performScrollToNode(hasText("직전 신고 대비 · 직전 50주 · 이번 0주 · 50주 감소"))
+    }
+
+    @Test fun shortLegendsKeepTheirFigmaTopAndRowSpacing() {
+        val slices = listOf("LG전자", "삼성전자", "SK하이닉스").mapIndexed { index, name ->
+            PortfolioSlice(index + 1, name, 10000.toBigDecimal(), 33.toBigDecimal())
+        }
+        val all = PortfolioFilter("COMPLETE", 30000.toBigDecimal(), 0, emptyList(), slices)
+        val self = all.copy(totalValueKrw = 20000.toBigDecimal(), slices = slices.take(2))
+        val portfolio = MemberPortfolio("2025-12-30", mapOf(OwnerFilter.ALL to all, OwnerFilter.SELF to self,
+            OwnerFilter.FAMILY to self))
+        val report = AssemblyResult.Holdings(AssemblyMember("m", "가상", null, null, "LINKED"),
+            null, null, emptyList(), portfolio = portfolio)
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                StockTraceTheme {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                        Box(Modifier.requiredWidth(427.dp)) {
+                            MemberDeclarationScreen(AssemblyYear(2026, "2025-12-31", "EXAMPLE"), report,
+                                header = {}, loadState = {})
+                        }
+                    }
+                }
+            }
+        }
+        fun assertCenters(vararg expected: Int) {
+            val top = ui.onNodeWithTag("assembly-portfolio-chart").getUnclippedBoundsInRoot().top
+            var previous = 0.0
+            expected.forEachIndexed { index, center ->
+                val row = ui.onNodeWithTag("assembly-portfolio-slot-${index + 1}").getUnclippedBoundsInRoot()
+                val measured = ((row.top.value + row.bottom.value) / 2 - top.value).toDouble()
+                org.junit.Assert.assertEquals("범례 ${index + 1} 중심", center.toDouble(), measured, 3.0)
+                if (index > 0) org.junit.Assert.assertEquals("범례 행 간격",
+                    (center - expected[index - 1]).toDouble(), measured - previous, 1.0)
+                previous = measured
+            }
+        }
+        assertCenters(78, 114, 150)
+        ui.onNodeWithTag("assembly-portfolio-self").performClick()
+        assertCenters(91, 139)
+        ui.onNodeWithTag("assembly-portfolio-family").performClick()
+        assertCenters(91, 139)
+    }
+
+    @Test fun selectingOwnersUpdatesTheStockListAndKeepsTheOriginalDocument() {
+        val family = PortfolioFilter("COMPLETE", 0.toBigDecimal(), 0, emptyList(), emptyList())
+        val stock = PortfolioStock("005930", "삼성전자", 2, "10.709951".toBigDecimal(), null, null, null,
+            listOf(PortfolioOwner("SELF", "10.709951".toBigDecimal())))
+        val self = PortfolioFilter("UNAVAILABLE", null, 1, listOf(stock), emptyList())
+        val portfolio = MemberPortfolio(null, mapOf(OwnerFilter.ALL to self, OwnerFilter.SELF to self, OwnerFilter.FAMILY to family))
+        val report = AssemblyResult.Holdings(AssemblyMember("m", "가상", null, null, "LINKED"),
+            null, null, emptyList(), portfolio = portfolio)
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                StockTraceTheme { MemberDeclarationScreen(AssemblyYear(2026, "2025-12-31", "EXAMPLE"),
+                    report, header = {}, loadState = {}) }
+            }
+        }
+        ui.onNodeWithTag("assembly-portfolio-all").assertIsSelected()
+        ui.onNodeWithTag("assembly-portfolio-self").performClick().assertIsSelected()
+        ui.onNode(hasScrollAction()).performScrollToNode(hasTestTag("assembly-portfolio-stock-005930"))
+        ui.onNodeWithTag("assembly-portfolio-stock-005930").assert(hasText("10.709951주"))
+        ui.onNode(hasScrollAction()).performScrollToNode(hasTestTag("assembly-portfolio-family"))
+        ui.onNodeWithTag("assembly-portfolio-family").performClick().assertIsSelected()
+        ui.onNode(hasScrollAction()).performScrollToNode(hasText("해당 명의로 신고된 종목이 없어요."))
+        ui.onNodeWithTag("assembly-source-open").assertIsDisplayed().assertHasClickAction()
+    }
 
     @Test fun personalPdfWithoutStructuredRowsShowsItsPageAndUnavailableQuantity() {
         val year = AssemblyYear(2026, "2025-12-31", "OFFICIAL")

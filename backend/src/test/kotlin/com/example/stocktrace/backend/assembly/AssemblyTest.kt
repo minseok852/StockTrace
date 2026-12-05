@@ -15,6 +15,147 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AssemblyTest {
+    @Test fun reportedChangeStaysOnItsCurrentDisclosureRowAndDoesNotSupplyPriorShares() {
+        val path = java.nio.file.Files.createTempFile("reported-change", ".json")
+        val api = configuredAssemblyApi(path.toString())
+        server.createContext("/api/v1/assembly/members") { exchange -> exchange.use(api::serve) }
+        fun row(code: String, name: String, qty: Long, delta: String? = null): String {
+            val extra = delta?.let { ""","reportedDeltaSharesExact":"$it"""" }.orEmpty()
+            return """{"position":{"code":$code,"name":"$name","owner":"self","relationship":"SELF"},"quantity":$qty$extra}"""
+        }
+        val code = """"000001""""
+        fun year(y: Int, rows: List<String>) =
+            """{"year":$y,"referenceDate":"${y-1}-12-31","mode":"EXAMPLE","members":[{"id":"qa","name":"가상","party":null,"url":null,"holdings":[${rows.joinToString()}]}]}"""
+        val prior = year(2025,listOf(row(code,"국내",8),row("null","해외",2,"1")))
+        fun publish(rows: List<String>) = java.nio.file.Files.writeString(path,
+            """{"stocks":{"000001":"국내"},"years":[$prior,${year(2026,rows)}]}""")
+        fun read() = get("members/qa/holdings?year=2026")
+        try {
+            val current = listOf(row("null","해외",0,"-4.167491"),row(code,"국내",4,"-2"),
+                row("null","명시 영",3,"0"),row("null","기존",1))
+            publish(current)
+            val result = read()
+            val items = result["items"].asJsonArray.map { it.asJsonObject }
+            val foreign = items.single { it["stockName"].asString == "해외" && it["reportPresence"].asString == "CURRENT" }
+            assertEquals("-4.167491", foreign["reportedDeltaSharesExact"]?.asString)
+            assertTrue(foreign["previousShares"].isJsonNull && foreign["deltaSharesExact"].isJsonNull)
+            val domestic = items.single { it["stockName"].asString == "국내" }
+            assertEquals(-4L, domestic["deltaShares"].asLong)
+            assertEquals("-2", domestic["reportedDeltaSharesExact"].asString)
+            assertTrue(items.last()["reportedDeltaSharesExact"].isJsonNull)
+            val stocks = result["portfolio"].asJsonObject["filters"].asJsonObject["ALL"].asJsonObject["stocks"].asJsonArray
+            fun ownerDelta(name: String) = stocks.single { it.asJsonObject["stockName"].asString == name }
+                .asJsonObject["owners"].asJsonArray.single().asJsonObject["reportedDeltaSharesExact"]
+            assertEquals("-4.167491", ownerDelta("해외").asString)
+            assertEquals("0", ownerDelta("명시 영").asString)
+            assertTrue(ownerDelta("기존").isJsonNull)
+            publish(listOf(row(code,"국내",3,"1"),row(code,"국내",1,"-2")))
+            val merged = read()
+            assertTrue(merged["items"].asJsonArray.first().asJsonObject["reportedDeltaSharesExact"].isJsonNull)
+            val firstStock = merged["portfolio"].asJsonObject["filters"].asJsonObject["ALL"].asJsonObject["stocks"].asJsonArray.first()
+            assertTrue(firstStock.asJsonObject["owners"].asJsonArray.single().asJsonObject["reportedDeltaSharesExact"].isJsonNull)
+            publish(listOf(row(code,"국내",3,"1E4")))
+            assertEquals("SERVICE_UNAVAILABLE",get("members/qa/holdings?year=2026",503)["code"].asString)
+        } finally { java.nio.file.Files.deleteIfExists(path) }
+    }
+    @Test fun portfolioUsesOnlyAnnualClosesAndCurrentRowsAcrossOwnerFilters() {
+        val path = java.nio.file.Files.createTempFile("portfolio", ".json")
+        val api = configuredAssemblyApi(path.toString())
+        server.createContext("/api/v1/assembly/members") { exchange -> exchange.use(api::serve) }
+        fun row(code: String, relationship: String, shares: String, extra: String = "") =
+            """{"position":{"code":"$code","name":"$code","owner":"$relationship","relationship":"$relationship"},"quantity":$shares$extra}"""
+        val codes = (1..8).map { it.toString().padStart(6, '0') }
+        val stocks = codes.joinToString { """"$it":"$it"""" }
+        val prices = codes.take(7).joinToString { """"$it":100""" }
+        val rows = codes.mapIndexed { i, code -> row(code,"SELF",(8-i).toString()) } +
+            row(codes[0],"SPOUSE","null",""","quantityExact":"0.25"""") +
+            row(codes[5],"FAMILY","3",""","familyRole":"CHILD"""") +
+            row(codes[3],"FAMILY","4",""","familyRole":"OTHER_FAMILY"""") +
+            row(codes[6],"SELF","null") + row(codes[2],"SPOUSE","0")
+        val snapshot = """{"stocks":{$stocks},"years":[{"year":2026,"mode":"EXAMPLE","referenceDate":"2025-12-31",
+            "closingSession":{"date":"2025-12-30","currency":"KRW","prices":{$prices}},
+            "members":[{"id":"one","name":"가상","party":null,"url":null,"holdings":[${rows.joinToString()}]}]}]}"""
+        fun filter(key: String) = get("members/one/holdings?year=2026").getAsJsonObject("portfolio")
+            .getAsJsonObject("filters").getAsJsonObject(key)
+        try {
+            java.nio.file.Files.writeString(path, snapshot)
+            val all = filter("ALL")
+            assertEquals("PARTIAL", all["coverage"].asString)
+            assertEquals(2, all["excludedRowCount"].asInt)
+            assertEquals("4225", all["totalValueKrw"].asString)
+            assertEquals(8, all["stocks"].asJsonArray.size())
+            val family = filter("FAMILY")
+            assertEquals("325", family["totalValueKrw"].asString)
+            assertEquals("COMPLETE", family["coverage"].asString)
+            val familyStocks = family["stocks"].asJsonArray.map { it.asJsonObject }
+            assertEquals("0", familyStocks.single { it["stockCode"].asString == codes[2] }["quantity"].asString)
+            assertEquals(2, family["slices"].asJsonArray.size())
+            assertEquals(codes[5], familyStocks.first()["stockCode"].asString)
+            assertEquals(codes[5], family["slices"].asJsonArray.first().asJsonObject["stockCode"].asString)
+            assertEquals("3500", filter("SELF")["totalValueKrw"].asString)
+            val slots = all["stocks"].asJsonArray.map { it.asJsonObject }.associate { it["stockCode"].asString to it["slot"].asInt }
+            assertEquals(codes[3], slots.keys.single { slots[it] == 1 })
+            assertEquals(codes[2], slots.keys.single { slots[it] == 4 }) // tied with code 000006
+            assertEquals(0, slots[codes[4]])
+            assertEquals(0, all["slices"].asJsonArray.last().asJsonObject["slot"].asInt)
+            familyStocks.forEach { assertEquals(slots[it["stockCode"].asString], it["slot"].asInt) }
+            val mixed = all["stocks"].asJsonArray.map { it.asJsonObject }.single { it["stockCode"].asString == codes[6] }
+            assertTrue(mixed["quantity"].isJsonNull)
+            assertEquals("200", mixed["valueKrw"].asString) // verified subset
+            val absent = snapshot.replace("""{"date":"2025-12-30","currency":"KRW","prices":{$prices}}""","null")
+            java.nio.file.Files.writeString(path, absent)
+            assertEquals("UNAVAILABLE", filter("ALL")["coverage"].asString)
+            assertTrue(filter("ALL")["totalValueKrw"].isJsonNull)
+            java.nio.file.Files.writeString(path, snapshot.replace("2025-12-30","2026-12-01"))
+            assertEquals("SERVICE_UNAVAILABLE", get("members/one/holdings?year=2026",503)["code"].asString)
+        } finally { java.nio.file.Files.deleteIfExists(path) }
+    }
+    @Test fun confirmedZeroStocksMoveLastWithinEachOwnerFilterOnly() {
+        fun row(code: String, whole: Long?, role: String = "SELF", exact: String? = null) =
+            Holding(Position(code, code, role, role), whole, exact)
+        val rows = listOf(
+            row("A", 0), row("B", 0), row("B", 2, "SPOUSE"),
+            row("C", 0), row("C", null, "SPOUSE"), // known subtotal 0, other owner unknown
+            row("D", null, exact = "0.005"), row("E", null), row("F", 0),
+            row("G", null, exact = "0.001"), row("H", 7), row("I", 0), row("I", null, "SPOUSE", "0.00"))
+        val session = ClosingSession("2025-12-30", "KRW", listOf("A","B","C","G","I").associateWith { 100L })
+        val filters = com.google.gson.Gson().toJsonTree(portfolio(rows, session)).asJsonObject["filters"].asJsonObject
+        fun codes(filter: String, field: String) = filters[filter].asJsonObject[field].asJsonArray
+            .map { it.asJsonObject["stockCode"].asString }
+        assertEquals(listOf("B","G","C","D","E","H","A","I","F"), codes("ALL","stocks"))
+        assertEquals(listOf("G","D","E","H","A","B","C","I","F"), codes("SELF","stocks"))
+        assertEquals(listOf("B","C","I"), codes("FAMILY","stocks"))
+        assertEquals(listOf("B","G"), codes("ALL","slices"))
+        assertEquals(listOf("G"), codes("SELF","slices"))
+        assertEquals("200.1", filters["ALL"].asJsonObject["totalValueKrw"].asString)
+    }
+
+    @Test fun portfolioPreservesUnresolvedStocksUnknownFamilyAndEmptyResults() {
+        val self = Position("005930", "가상", "self", "SELF")
+        val unknownFamily = self.copy(relationship = "FAMILY", owner = "relative")
+        val unmapped = self.copy(code = null)
+        val rows = listOf(Holding(self, 0), Holding(unknownFamily, null, "0.0123456789"),
+            Holding(unmapped, 1), Holding(unmapped, 3))
+        fun filters(rows: List<Holding>, currency: String) = com.google.gson.GsonBuilder().serializeNulls().create()
+            .toJsonTree(portfolio(rows, ClosingSession("2025-12-30",currency,mapOf("005930" to 1000))))
+            .asJsonObject["filters"].asJsonObject
+        val groups = filters(rows,"KRW")
+        val all = groups["ALL"].asJsonObject
+        assertEquals("12.3456789", all["totalValueKrw"].asString)
+        assertEquals(3, all["stocks"].asJsonArray.size())
+        assertEquals(3, all["stocks"].asJsonArray.map { it.asJsonObject["stockKey"].asString }.distinct().size)
+        assertEquals(2, all["excludedRowCount"].asInt)
+        assertTrue(groups["FAMILY"].asJsonObject["totalValueKrw"].isJsonNull)
+        assertEquals(1, groups["FAMILY"].asJsonObject["excludedRowCount"].asInt)
+        val none = filters(listOf(Holding(self,0)),"KRW")["ALL"].asJsonObject
+        assertEquals("0", none["totalValueKrw"].asString)
+        assertEquals(0, none["slices"].asJsonArray.size())
+        assertTrue(filters(rows,"USD")["ALL"].asJsonObject["totalValueKrw"].isJsonNull)
+        assertEquals("0", filters(emptyList(),"KRW")["ALL"].asJsonObject["totalValueKrw"].asString)
+        val report = assemblyExamples.years.first()
+        assertNull(assemblyExamples.detail(report, report.members.single { it.holdings == null })["portfolio"])
+    }
+
     @Test fun exactFractionKeepsOriginalPrecisionAndLegacyWholeShares() {
         val path = java.nio.file.Files.createTempFile("fraction", ".json")
         val api = configuredAssemblyApi(path.toString())
@@ -204,6 +345,23 @@ class AssemblyTest {
         val zero = rows(Holding(lg, 0)).single()
         assertEquals("CURRENT", zero["reportPresence"])
         assertEquals(-320L, zero["deltaShares"])
+
+        val priorFraction = Holding(lg, null, "4.167491")
+        val exactZero = rows(Holding(lg, 0), prior = priorFraction).single()
+        assertEquals("4.167491", exactZero["previousSharesExact"])
+        assertEquals("-4.167491", exactZero["deltaSharesExact"])
+        assertEquals("DECREASE", exactZero["comparisonStatus"])
+        assertNull(exactZero["previousShares"])
+        assertNull(exactZero["deltaShares"])
+        val tiny = rows(Holding(lg, null, "0.00000001"), prior = Holding(lg, 1)).single()
+        assertEquals("-0.99999999", tiny["deltaSharesExact"])
+        val noCurrent = rows(Holding(lg, null), prior = priorFraction).single()
+        assertEquals("4.167491", noCurrent["previousSharesExact"])
+        assertNull(noCurrent["deltaSharesExact"])
+        assertEquals("UNKNOWN", noCurrent["comparisonStatus"])
+        val differentOwner = rows(Holding(lg.copy(owner = "other"), 0), prior = priorFraction)
+        assertTrue(differentOwner.all { it["deltaSharesExact"] == null })
+        assertNull(zero["deltaSharesExact"])
 
         val unidentified = lg.copy(code = null)
         assertEquals(listOf("CURRENT", "UNKNOWN"), rows(Holding(unidentified, 30)).map { it["reportPresence"] })

@@ -8,6 +8,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -24,6 +28,8 @@ import com.example.stocktrace.ui.design.*
 internal fun MemberDeclarationScreen(year: AssemblyYear, result: AssemblyResult.Holdings?,
                                      header: @Composable () -> Unit, loadState: @Composable () -> Unit) {
     val url = result?.let { it.declarationSourceUrl ?: year.annualDeclarationFallback(it.member.reportStatus) }
+    var filter by rememberSaveable(year.year, result?.member?.memberId) { mutableStateOf(OwnerFilter.ALL) }
+    var showComparisons by rememberSaveable(year.year, result?.member?.memberId) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxWidth().weight(1f),
             contentPadding = PaddingValues(start = StockTraceLayout.pageInset, end = StockTraceLayout.pageInset,
@@ -33,7 +39,7 @@ internal fun MemberDeclarationScreen(year: AssemblyYear, result: AssemblyResult.
             if (result == null) {
                 item { loadState() }
             } else {
-                memberDeclaration(year, result)
+                memberDeclaration(year, result, filter, { filter = it }, showComparisons, { showComparisons = !showComparisons })
                 if (url == null) item { Note("원문 주소 미제공") }
                 else if (year.dataMode == "EXAMPLE" && result.member.reportStatus == "LINKED") item {
                     Note("신고 수량은 예시예요. 원문 버튼은 ${year.year}년 전체 국회공보의 첫 쪽을 열어요.")
@@ -52,7 +58,9 @@ internal fun MemberDeclarationScreen(year: AssemblyYear, result: AssemblyResult.
 
 private val declarationNote = StockTraceType.supporting.copy(fontSize = 13.sp, lineHeight = 19.sp)
 
-internal fun LazyListScope.memberDeclaration(year: AssemblyYear, result: AssemblyResult.Holdings) {
+internal fun LazyListScope.memberDeclaration(year: AssemblyYear, result: AssemblyResult.Holdings,
+    filter: OwnerFilter = OwnerFilter.ALL, select: (OwnerFilter) -> Unit = {},
+    showComparisons: Boolean = false, toggleComparisons: () -> Unit = {}) {
     item { Text(result.member.name + " 의원", Modifier.semantics { heading() }, style = StockTraceType.brand.copy(fontSize = 28.sp)) }
     item {
         val scope = if (year.dataMode == "EXAMPLE") "가상 의원 · ${year.year}년 정기 재산공개 예시"
@@ -81,6 +89,18 @@ internal fun LazyListScope.memberDeclaration(year: AssemblyYear, result: Assembl
         return
     }
     val (previousOnly, currentOrUnknown) = result.items.partition { it.reportPresence == ReportPresence.PREVIOUS_ONLY }
+    result.portfolio?.let { portfolio ->
+        portfolioItems(portfolio, filter, select, year.dataMode)
+        if (filter == OwnerFilter.ALL) {
+            val comparable = currentOrUnknown.filter { it.comparisonNote(year.dataMode) != null }
+            if (comparable.isNotEmpty()) {
+                item { ComparisonToggle(showComparisons, toggleComparisons) }
+                if (showComparisons) items(comparable) { DeclaredHoldingCard(it, year.dataMode) }
+            }
+            previousHoldings(previousOnly, year.dataMode)
+        }
+        return
+    }
     val (personal, family) = currentOrUnknown.partition { it.relationship == "SELF" }
     if (personal.isNotEmpty() || previousOnly.none { it.relationship == "SELF" }) {
         item { Text("본인 명의", Modifier.semantics { heading() }, style = StockTraceType.sectionTitle) }
@@ -91,10 +111,14 @@ internal fun LazyListScope.memberDeclaration(year: AssemblyYear, result: Assembl
         item { Text("배우자·가족 명의", Modifier.semantics { heading() }, style = StockTraceType.sectionTitle) }
         items(family) { DeclaredHoldingCard(it, year.dataMode) }
     }
+    previousHoldings(previousOnly, year.dataMode)
+}
+
+private fun LazyListScope.previousHoldings(previousOnly: List<DeclaredHolding>, mode: String) {
     if (previousOnly.isNotEmpty()) {
         item { Text("직전 공개에만 확인된 종목", Modifier.testTag("assembly-previous-only").semantics { heading() },
             style = StockTraceType.sectionTitle) }
-        items(previousOnly) { DeclaredHoldingCard(it, year.dataMode) }
+        items(previousOnly) { DeclaredHoldingCard(it, mode) }
     }
 }
 
@@ -122,6 +146,7 @@ private fun DeclaredHoldingCard(row: DeclaredHolding, mode: String) {
                 Note("신고 수량")
                 Text(row.amountLabel(), style = StockTraceType.stockName.copy(fontSize = 17.sp, lineHeight = 25.sp))
                 row.comparisonNote(mode)?.let { Note(it) }
+                row.reportedChangeNote()?.let { Note(it) }
             }
         }
         if (maxWidth < 300.dp || LocalDensity.current.fontScale > 1.2f) {

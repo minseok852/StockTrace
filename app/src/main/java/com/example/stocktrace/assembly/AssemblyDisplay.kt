@@ -2,6 +2,7 @@ package com.example.stocktrace.assembly
 
 import com.example.stocktrace.home.ui.grouped
 import com.example.stocktrace.tracking.holdingChangeLabel
+import java.math.BigDecimal
 
 internal fun assemblyModeBadge(mode: String?): String? = if (mode == "OFFICIAL") "공식 자료" else null
 
@@ -29,15 +30,49 @@ internal fun AssemblyStock.quantityLabel(showChange: Boolean): String = listOfNo
     if (showChange) deltaShares?.let(::holdingChangeLabel) ?: "증감 미확인" else null
 ).joinToString(" · ")
 
+private val DeclaredHolding.hasZeroQuantity: Boolean
+    get() = if (shares != null) shares == 0L else sharesExact?.toBigDecimalOrNull()?.signum() == 0
+
 internal fun DeclaredHolding.amountLabel(): String {
+    if (reportPresence == ReportPresence.PREVIOUS_ONLY) return "수량 미확인"
+    if (hasZeroQuantity) return if (reportPresence == ReportPresence.CURRENT) notHeldAtReferenceDate else "수량 미확인"
     val quantity = shares?.grouped() ?: sharesExact ?: return "수량 미확인"
     return "${quantity}주"
 }
 
+internal fun BigDecimal.shareChangeLabel() = when (signum()) {
+    -1 -> abs().portfolioNumber() + "주 감소"
+    1 -> portfolioNumber() + "주 증가"
+    else -> "0주 변동 없음"
+}
+
+private val DeclaredHolding.filingChange: BigDecimal?
+    get() = reportedDeltaSharesExact?.takeIf { reportPresence == ReportPresence.CURRENT }?.toBigDecimalOrNull()
+
+internal fun DeclaredHolding.reportedChangeNote() = filingChange?.let { "신고서 기재 · ${it.shareChangeLabel()}" }
+
 internal fun DeclaredHolding.comparisonNote(mode: String): String? {
-    val previous = previousShares ?: return null
-    if (mode != "OFFICIAL" && shares != null) return null
-    val prior = "직전 ${previous.grouped()}주"
-    return if (shares != null && deltaShares != null && comparisonStatus != "UNKNOWN")
-        "$prior · ${holdingChangeLabel(deltaShares)}" else prior
+    val previous = previousSharesExact ?: previousShares?.grouped() ?: return null
+    val prior = "직전 ${previous}주"
+    if (reportPresence == ReportPresence.PREVIOUS_ONLY || (hasZeroQuantity && reportPresence != ReportPresence.CURRENT))
+        return prior
+    val reported = sharesExact ?: shares?.grouped() ?: return prior
+    val delta = deltaSharesExact?.toBigDecimalOrNull() ?: deltaShares?.toBigDecimal()
+    val confirmed = delta?.takeIf {
+        comparisonStatus == when (it.signum()) {
+            -1 -> "DECREASE"
+            1 -> "INCREASE"
+            else -> "UNCHANGED"
+        }
+    }
+    val current = if (hasZeroQuantity) "이번 0주" else "이번 ${reported}주"
+    val filing = filingChange
+    if (filing != null && confirmed != null) {
+        val amounts = "$prior · $current"
+        return if (filing.compareTo(confirmed) == 0) amounts
+            else "직전 신고 대비 · $amounts · ${confirmed.shareChangeLabel()}"
+    }
+    val decreasing = confirmed?.signum() == -1
+    if (mode != "OFFICIAL" && !hasZeroQuantity && !decreasing && shares != null) return null
+    return listOfNotNull(prior, current.takeIf { hasZeroQuantity || decreasing }, confirmed?.shareChangeLabel()).joinToString(" · ")
 }

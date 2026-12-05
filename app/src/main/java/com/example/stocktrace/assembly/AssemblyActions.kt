@@ -24,7 +24,9 @@ internal data class AssemblyMember(val memberId: String, val name: String, val p
 internal enum class ReportPresence { CURRENT, PREVIOUS_ONLY, UNKNOWN }
 internal data class DeclaredHolding(val stockCode: String?, val stockName: String, val relationship: String,
     val previousShares: Long?, val shares: Long?, val deltaShares: Long?, val comparisonStatus: String,
-    val reportPresence: ReportPresence = ReportPresence.UNKNOWN, val sharesExact: String? = null)
+    val reportPresence: ReportPresence = ReportPresence.UNKNOWN, val sharesExact: String? = null,
+    val previousSharesExact: String? = null, val deltaSharesExact: String? = null,
+    val reportedDeltaSharesExact: String? = null)
 
 internal sealed interface AssemblyResult {
     val nextCursor: String? get() = null
@@ -34,7 +36,8 @@ internal sealed interface AssemblyResult {
         val shares: Long?, val coverage: String, val items: List<PartyHolding>) : AssemblyResult
     data class Members(val items: List<AssemblyMember>, val total: Int, override val nextCursor: String?) : AssemblyResult
     data class Holdings(val member: AssemblyMember, val previousYear: Int?, val sourceUrl: String?,
-                        val items: List<DeclaredHolding>, val declarationSourceUrl: String? = null) : AssemblyResult
+                        val items: List<DeclaredHolding>, val declarationSourceUrl: String? = null,
+                        val portfolio: MemberPortfolio? = null) : AssemblyResult
 }
 
 internal data class AssemblyState(val years: HomeSection<List<AssemblyYear>> = HomeSection(),

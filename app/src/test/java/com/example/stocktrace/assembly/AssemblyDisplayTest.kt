@@ -75,7 +75,33 @@ class AssemblyDisplayTest {
         assertEquals(null, compared.comparisonNote("EXAMPLE"))
         assertEquals("직전 1,000주", compared.copy(comparisonStatus = "UNKNOWN").comparisonNote("OFFICIAL"))
         assertEquals(null, family.comparisonNote("OFFICIAL"))
-        assertEquals("0주", compared.copy(shares = 0).amountLabel())
+        val zero = compared.copy(shares = 0, deltaShares = -1000L, comparisonStatus = "DECREASE", reportPresence = ReportPresence.CURRENT)
+        assertEquals("신고 기준일 미보유", zero.amountLabel())
+        assertEquals("직전 1,000주 · 이번 0주 · 1,000주 감소", zero.comparisonNote("OFFICIAL"))
+        assertEquals("수량 미확인", zero.copy(reportPresence = ReportPresence.PREVIOUS_ONLY).amountLabel())
+        assertEquals("수량 미확인", zero.copy(reportPresence = ReportPresence.UNKNOWN).amountLabel())
+        val reduced = zero.copy(previousShares = 10, shares = 6, deltaShares = -4)
+        assertEquals("직전 10주 · 이번 6주 · 4주 감소", reduced.comparisonNote("OFFICIAL"))
+        val fraction = zero.copy(previousShares = null, previousSharesExact = "4.167491", deltaShares = null,
+            deltaSharesExact = "-4.167491")
+        assertEquals("직전 4.167491주 · 이번 0주 · 4.167491주 감소", fraction.comparisonNote("OFFICIAL"))
+        assertEquals("직전 4.167491주 · 이번 0주", fraction.copy(comparisonStatus = "UNKNOWN").comparisonNote("OFFICIAL"))
+        assertEquals("직전 4.167491주", fraction.copy(shares = null, reportPresence = ReportPresence.PREVIOUS_ONLY).comparisonNote("OFFICIAL"))
+    }
+
+    @Test fun filingStatementAndAnnualComparisonHaveDistinctEvidence() {
+        val same = DeclaredHolding("005930", "표본", "SELF", 10, 6, -4, "DECREASE",
+            ReportPresence.CURRENT, reportedDeltaSharesExact = "-4.000")
+        assertEquals("직전 10주 · 이번 6주", same.comparisonNote("OFFICIAL"))
+        assertEquals("신고서 기재 · 4주 감소", same.reportedChangeNote())
+        val different = same.copy(reportedDeltaSharesExact = "-3")
+        assertEquals("직전 신고 대비 · 직전 10주 · 이번 6주 · 4주 감소", different.comparisonNote("OFFICIAL"))
+        assertEquals("신고서 기재 · 3주 감소", different.reportedChangeNote())
+        val unmatched = same.copy(stockCode = null, previousShares = null, shares = 0, deltaShares = null,
+            comparisonStatus = "UNKNOWN", reportedDeltaSharesExact = "-4.167491")
+        assertEquals(null, unmatched.comparisonNote("OFFICIAL"))
+        assertEquals("신고서 기재 · 4.167491주 감소", unmatched.reportedChangeNote())
+        assertEquals(null, unmatched.copy(reportPresence = ReportPresence.PREVIOUS_ONLY).reportedChangeNote())
     }
 
     @Test fun partyCountDistinguishesVerifiedZeroPartialCountsAndMissingRecords() {

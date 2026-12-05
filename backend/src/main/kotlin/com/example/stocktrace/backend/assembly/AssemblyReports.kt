@@ -10,7 +10,10 @@ internal typealias Fields = Map<String, Any?>
 internal data class Position(val code: String?, val name: String, val owner: String, val relationship: String) {
     val identity get() = code?.let { Triple(it, owner, relationship) }
 }
-internal data class Holding(val position: Position, val quantity: Long?, val quantityExact: String? = null)
+internal data class Holding(val position: Position, val quantity: Long?, val quantityExact: String? = null,
+                           val familyRole: String? = null, val reportedDeltaSharesExact: String? = null) {
+    val reportedQuantity get() = quantityExact?.toBigDecimal() ?: quantity?.toBigDecimal()
+}
 internal data class Member(val id: String, val name: String, val party: String?, val holdings: List<Holding>?,
                           val url: String? = null, val declarationSourceUrl: String? = null) {
     val status get() = if (holdings == null) "UNLINKED" else "LINKED"
@@ -22,14 +25,16 @@ internal data class Member(val id: String, val name: String, val party: String?,
             val whole = if (rows.all { it.quantity != null }) rows.sumOf { it.quantity!! } else null
             val exact = if (rows.any { it.quantityExact != null } && rows.all { it.quantity != null || it.quantityExact != null })
                 rows.sumOf { it.quantityExact?.toBigDecimal() ?: it.quantity!!.toBigDecimal() }.toPlainString() else null
-            rows.first().copy(quantity = whole, quantityExact = exact)
+            rows.first().copy(quantity = whole, quantityExact = exact,
+                reportedDeltaSharesExact = rows.singleOrNull()?.reportedDeltaSharesExact)
         } + unresolved
     }
     fun self(code: String) = holdings.orEmpty().filter { it.position.code == code && it.position.relationship == "SELF" }
         .sumOf { it.quantity ?: 0L }
 }
 
-internal data class AnnualReport(val year: Int, val referenceDate: String, val mode: String, val members: List<Member>) {
+internal data class AnnualReport(val year: Int, val referenceDate: String, val mode: String, val members: List<Member>,
+                               val closingSession: ClosingSession? = null) {
     fun metadata(): Fields = mapOf("year" to year, "referenceDate" to referenceDate, "dataMode" to mode)
     fun roster(party: String?) = members.filter { party == null || it.party == party }
 
@@ -110,11 +115,14 @@ internal class AssemblyReports(val years: List<AnnualReport>, val stocks: Map<St
             val key = (latest ?: earlier!!).position
             val before = earlier?.quantity
             val current = latest?.quantity
-            val delta = if (before != null && current != null) current - before else null
-            val status = when {
-                delta == null -> "UNKNOWN"
-                delta > 0 -> "INCREASE"
-                delta < 0 -> "DECREASE"
+            val previousAmount = earlier?.reportedQuantity
+            val amount = latest?.reportedQuantity
+            val change = if (amount != null && previousAmount != null) amount - previousAmount else null
+            val precisionNeeded = earlier?.quantityExact != null || latest?.quantityExact != null
+            val status = when (change?.signum()) {
+                null -> "UNKNOWN"
+                1 -> "INCREASE"
+                -1 -> "DECREASE"
                 else -> "UNCHANGED"
             }
             val presence = when {
@@ -125,11 +133,15 @@ internal class AssemblyReports(val years: List<AnnualReport>, val stocks: Map<St
                 else -> "PREVIOUS_ONLY"
             }
             mapOf("stockCode" to key.code, "stockName" to key.name, "relationship" to key.relationship,
-                "previousShares" to before, "shares" to current, "deltaShares" to delta, "comparisonStatus" to status,
+                "previousShares" to before, "previousSharesExact" to earlier?.quantityExact, "shares" to current,
+                "deltaShares" to change?.takeUnless { precisionNeeded }?.longValueExact(),
+                "deltaSharesExact" to change?.takeIf { precisionNeeded }?.stripTrailingZeros()?.toPlainString(),
+                "comparisonStatus" to status, "reportedDeltaSharesExact" to latest?.reportedDeltaSharesExact,
                 "reportPresence" to presence, "sharesExact" to latest?.quantityExact)
         }
         return member.fields() + mapOf("previousYear" to prior?.year, "sourceUrl" to member.url,
-            "declarationSourceUrl" to member.declarationSourceUrl, "items" to items)
+            "declarationSourceUrl" to member.declarationSourceUrl, "items" to items,
+            "portfolio" to member.holdings?.let { portfolio(it, report.closingSession) })
     }
 }
 
