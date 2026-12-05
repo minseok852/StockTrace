@@ -110,6 +110,26 @@ class AssemblyTest {
             assertEquals("SERVICE_UNAVAILABLE", get("members/one/holdings?year=2026",503)["code"].asString)
         } finally { java.nio.file.Files.deleteIfExists(path) }
     }
+    @Test fun confirmedZeroStocksMoveLastWithinEachOwnerFilterOnly() {
+        fun row(code: String, whole: Long?, role: String = "SELF", exact: String? = null) =
+            Holding(Position(code, code, role, role), whole, exact)
+        val rows = listOf(
+            row("A", 0), row("B", 0), row("B", 2, "SPOUSE"),
+            row("C", 0), row("C", null, "SPOUSE"), // known subtotal 0, other owner unknown
+            row("D", null, exact = "0.005"), row("E", null), row("F", 0),
+            row("G", null, exact = "0.001"), row("H", 7), row("I", 0), row("I", null, "SPOUSE", "0.00"))
+        val session = ClosingSession("2025-12-30", "KRW", listOf("A","B","C","G","I").associateWith { 100L })
+        val filters = com.google.gson.Gson().toJsonTree(portfolio(rows, session)).asJsonObject["filters"].asJsonObject
+        fun codes(filter: String, field: String) = filters[filter].asJsonObject[field].asJsonArray
+            .map { it.asJsonObject["stockCode"].asString }
+        assertEquals(listOf("B","G","C","D","E","H","A","I","F"), codes("ALL","stocks"))
+        assertEquals(listOf("G","D","E","H","A","B","C","I","F"), codes("SELF","stocks"))
+        assertEquals(listOf("B","C","I"), codes("FAMILY","stocks"))
+        assertEquals(listOf("B","G"), codes("ALL","slices"))
+        assertEquals(listOf("G"), codes("SELF","slices"))
+        assertEquals("200.1", filters["ALL"].asJsonObject["totalValueKrw"].asString)
+    }
+
     @Test fun portfolioPreservesUnresolvedStocksUnknownFamilyAndEmptyResults() {
         val self = Position("005930", "가상", "self", "SELF")
         val unknownFamily = self.copy(relationship = "FAMILY", owner = "relative")

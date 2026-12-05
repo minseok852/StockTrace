@@ -50,7 +50,10 @@ internal fun portfolio(holdings: List<Holding>, session: ClosingSession?): Field
             else -> "PARTIAL"
         }
         val amountsBySlot = sortedMapOf<Int, BigDecimal>()
-        val stocks = selectedStocks.map { stock ->
+        val (noLongerHeld, remaining) = selectedStocks.partition { stock ->
+            stock.rows.all { it.quantity?.signum() == 0 }
+        }
+        val stocks = (remaining + noLongerHeld).map { stock ->
             val group = stock.rows
             val first = stock.first
             val value = stock.value
