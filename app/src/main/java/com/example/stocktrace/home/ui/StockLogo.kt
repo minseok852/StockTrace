@@ -34,6 +34,7 @@ internal fun StockLogo(code: String, name: String, size: Dp = StockTraceLayout.l
         "005930" -> R.drawable.stock_samsung
         "000660" -> R.drawable.stock_hynix
         "005380" -> R.drawable.stock_hyundai
+        "066570" -> R.drawable.stock_lg_electronics
         "329180" -> R.drawable.stock_329180
         "009160" -> R.drawable.stock_009160
         "263860" -> R.drawable.stock_263860

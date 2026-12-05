@@ -15,6 +15,30 @@ import org.junit.Test
 class MemberDeclarationTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    @Test fun selectingOwnersUpdatesTheStockListAndKeepsTheOriginalDocument() {
+        val family = PortfolioFilter("COMPLETE", 0.toBigDecimal(), 0, emptyList(), emptyList())
+        val stock = PortfolioStock("005930", "삼성전자", 2, "10.709951".toBigDecimal(), null, null, null,
+            listOf(PortfolioOwner("SELF", "10.709951".toBigDecimal())))
+        val self = PortfolioFilter("UNAVAILABLE", null, 1, listOf(stock), emptyList())
+        val portfolio = MemberPortfolio(null, mapOf(OwnerFilter.ALL to self, OwnerFilter.SELF to self, OwnerFilter.FAMILY to family))
+        val report = AssemblyResult.Holdings(AssemblyMember("m", "가상", null, null, "LINKED"),
+            null, null, emptyList(), portfolio = portfolio)
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                StockTraceTheme { MemberDeclarationScreen(AssemblyYear(2026, "2025-12-31", "EXAMPLE"),
+                    report, header = {}, loadState = {}) }
+            }
+        }
+        ui.onNodeWithTag("assembly-portfolio-all").assertIsSelected()
+        ui.onNodeWithTag("assembly-portfolio-self").performClick().assertIsSelected()
+        ui.onNode(hasScrollAction()).performScrollToNode(hasTestTag("assembly-portfolio-stock-005930"))
+        ui.onNodeWithTag("assembly-portfolio-stock-005930").assert(hasText("10.709951주"))
+        ui.onNode(hasScrollAction()).performScrollToNode(hasTestTag("assembly-portfolio-family"))
+        ui.onNodeWithTag("assembly-portfolio-family").performClick().assertIsSelected()
+        ui.onNode(hasScrollAction()).performScrollToNode(hasText("해당 명의로 신고된 종목이 없어요."))
+        ui.onNodeWithTag("assembly-source-open").assertIsDisplayed().assertHasClickAction()
+    }
+
     @Test fun personalPdfWithoutStructuredRowsShowsItsPageAndUnavailableQuantity() {
         val year = AssemblyYear(2026, "2025-12-31", "OFFICIAL")
         val member = AssemblyMember("m", "의원", "p", "정당", "UNLINKED")

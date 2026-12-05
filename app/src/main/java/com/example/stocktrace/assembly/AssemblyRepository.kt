@@ -77,7 +77,7 @@ internal class AssemblyRepository(private val api: AccountStocks) {
                         ReportPresence.entries.find { it.name == presence } ?: ReportPresence.UNKNOWN,
                         row.optional("sharesExact")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
                             ?.asString?.takeIf(decimalShareCount::matches))
-                }, year.verifiedPersonalSource(personal))
+                }, year.verifiedPersonalSource(personal), body.optional("portfolio")?.asJsonObject?.memberPortfolio())
             }
         }
     }
