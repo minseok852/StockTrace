@@ -22,14 +22,29 @@ class ServiceGuideTest {
     }
 
     @Test fun releaseLibrariesShareTheirAarNoticeAndEachFontKeepsItsOwnNotice() {
-        assertEquals(listOf("AndroidX Activity Compose" to "1.13.0", "Compose Material 3" to "1.4.0",
-            "AndroidX Core KTX" to "1.19.1", "Lifecycle Runtime Compose" to "2.11.0"),
-            libraryLicenses.map { it.name to it.version })
-        assertEquals(setOf("AndroidX-Apache-2.0.txt"), libraryLicenses.map { it.document.file }.toSet())
+        val shipped = requireNotNull(System.getProperty("stocktrace.releaseLibraries")).split(",")
+        assertEquals(shipped.size, libraryLicenses.size)
+        val ids = mapOf("activity" to "androidx.activity:activity-compose", "material3" to "androidx.compose.material3:material3",
+            "core" to "androidx.core:core-ktx", "lifecycle" to "androidx.lifecycle:lifecycle-runtime-compose",
+            "coil" to "io.coil-kt:coil-compose", "gson" to "com.google.code.gson:gson",
+            "firebase-auth" to "com.google.firebase:firebase-auth", "firestore" to "com.google.firebase:firebase-firestore",
+            "credentials" to "androidx.credentials:credentials",
+            "credentials-play-services-auth" to "androidx.credentials:credentials-play-services-auth",
+            "googleid" to "com.google.android.libraries.identity.googleid:googleid", "kotlin" to "org.jetbrains.kotlin:kotlin-stdlib")
+        assertEquals(shipped.sorted(), libraryLicenses.map { "${ids.getValue(it.id)}:${it.version}" }.sorted())
         assertEquals(listOf("Noto Sans KR" to "2.004-H2", "Google Sans" to "14.000"),
             fontLicenses.map { it.name to it.version })
-        assertEquals(listOf("NotoSansKR-OFL.txt", "GoogleSans-OFL.txt"), fontLicenses.map { it.document.file })
-        assertEquals("GoogleSans-TRADEMARKS.md", LicenseDocument.TRADEMARK.file)
+        assertEquals(listOf("NotoSansKR-OFL.txt", "GoogleSans-OFL.txt"), fontLicenses.map { it.document.files.single() })
+        assertEquals("GoogleSans-TRADEMARKS.md", LicenseDocument.TRADEMARK.files.single())
+    }
+
+    @Test fun sdkAgreementsKeepTheNoticesFromEachDistributedAar() {
+        assertEquals(listOf("Android-SDK-Terms.txt", "FirebaseAuth-ThirdParty.txt"), LicenseDocument.AUTH.files.toList())
+        assertEquals(listOf("Android-SDK-Terms.txt", "GoogleID-ThirdParty.txt"), LicenseDocument.GOOGLE_ID.files.toList())
+        assertEquals("Android SDK 약관", LicenseDocument.AUTH.label)
+        assertEquals("Android SDK 약관", LicenseDocument.GOOGLE_ID.label)
+        assertEquals(setOf("activity", "material3", "core", "lifecycle", "credentials", "credentials-play-services-auth"),
+            libraryLicenses.filter { it.document == LicenseDocument.APACHE }.map { it.id }.toSet())
     }
 
     @Test fun readerReflowsPrintLineBreaksAndKeepsAllOriginalWordsAndPunctuation() {

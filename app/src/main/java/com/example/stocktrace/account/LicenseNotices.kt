@@ -4,13 +4,15 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,16 +28,27 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.stocktrace.ui.design.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-internal enum class LicenseDocument(val title: String, val file: String) {
-    APACHE("Apache License 2.0", "AndroidX-Apache-2.0.txt"),
-    NOTO("Noto Sans KR", "NotoSansKR-OFL.txt"),
-    GOOGLE("Google Sans", "GoogleSans-OFL.txt"),
-    TRADEMARK("Google Sans 상표 고지", "GoogleSans-TRADEMARKS.md");
+internal enum class LicenseDocument(val title: String, val label: String, vararg val files: String) {
+    APACHE("Apache License 2.0", "Apache 2.0", "AndroidX-Apache-2.0.txt"),
+    COIL("Coil Compose", "Apache 2.0", "Coil-LICENSE.txt"),
+    GSON("Gson", "Apache 2.0", "Gson-Copyright.txt", "Apache-2.0.txt"),
+    AUTH("Firebase Authentication", "Android SDK 약관", "Android-SDK-Terms.txt", "FirebaseAuth-ThirdParty.txt"),
+    FIRESTORE("Cloud Firestore", "Apache 2.0", "Firestore-Copyright.txt", "Apache-2.0.txt"),
+    GOOGLE_ID("Google ID", "Android SDK 약관", "Android-SDK-Terms.txt", "GoogleID-ThirdParty.txt"),
+    KOTLIN("Kotlin Standard Library", "Apache 2.0 외", "Apache-2.0.txt", "Kotlin-Stdlib-Notices.txt"),
+    NOTO("Noto Sans KR", "SIL OFL 1.1", "NotoSansKR-OFL.txt"),
+    GOOGLE("Google Sans", "SIL OFL 1.1", "GoogleSans-OFL.txt"),
+    TRADEMARK("Google Sans 상표 고지", "", "GoogleSans-TRADEMARKS.md");
 
     val screenTitle get() = if (this == TRADEMARK) "상표 고지" else "라이선스 전문"
     val subtitle get() = when (this) {
-        APACHE -> libraryLicenses.joinToString(", ") { it.name }
+        APACHE -> libraryLicenses.filter { it.document == this }.joinToString(", ") { it.name }
+        COIL, GSON, FIRESTORE -> "Apache License 2.0"
+        AUTH, GOOGLE_ID -> "Android Software Development Kit License Agreement · 배포 파일의 제3자 고지"
+        KOTLIN -> "Apache License 2.0 · JVM 표준 라이브러리의 제3자 고지"
         NOTO, GOOGLE -> "SIL Open Font License 1.1"
         TRADEMARK -> "Google Sans Trademarks"
     }
@@ -47,7 +60,15 @@ internal val libraryLicenses = listOf(
     LicenseEntry("activity", "AndroidX Activity Compose", "1.13.0", LicenseDocument.APACHE),
     LicenseEntry("material3", "Compose Material 3", "1.4.0", LicenseDocument.APACHE),
     LicenseEntry("core", "AndroidX Core KTX", "1.19.1", LicenseDocument.APACHE),
-    LicenseEntry("lifecycle", "Lifecycle Runtime Compose", "2.11.0", LicenseDocument.APACHE)
+    LicenseEntry("lifecycle", "Lifecycle Runtime Compose", "2.11.0", LicenseDocument.APACHE),
+    LicenseEntry("coil", "Coil Compose", "2.7.0", LicenseDocument.COIL),
+    LicenseEntry("gson", "Gson", "2.11.0", LicenseDocument.GSON),
+    LicenseEntry("firebase-auth", "Firebase Authentication", "24.0.1", LicenseDocument.AUTH),
+    LicenseEntry("firestore", "Cloud Firestore", "26.0.1", LicenseDocument.FIRESTORE),
+    LicenseEntry("credentials", "AndroidX Credentials", "1.6.0", LicenseDocument.APACHE),
+    LicenseEntry("credentials-play-services-auth", "AndroidX Credentials Play Services Auth", "1.6.0", LicenseDocument.APACHE),
+    LicenseEntry("googleid", "Google ID", "1.1.1", LicenseDocument.GOOGLE_ID),
+    LicenseEntry("kotlin", "Kotlin Standard Library", "2.2.10", LicenseDocument.KOTLIN)
 )
 internal val fontLicenses = listOf(
     LicenseEntry("noto", "Noto Sans KR", "2.004-H2", LicenseDocument.NOTO),
@@ -117,7 +138,7 @@ private fun LicenseRow(entry: LicenseEntry, licenseWidth: Dp, open: (LicenseDocu
             Text(entry.name, style = rowTitleStyle)
             Text(entry.version, style = versionStyle, color = StockTraceColors.secondaryText)
         }
-        Text(if (entry.document == LicenseDocument.APACHE) "Apache 2.0" else "SIL OFL 1.1",
+        Text(entry.document.label,
             Modifier.width(licenseWidth), style = StockTraceType.optionLabel.copy(fontSize = 13.sp, lineHeight = 20.sp),
             color = StockTraceColors.selectedText)
         RowArrow()
@@ -134,23 +155,31 @@ private fun RowArrow() {
 @Composable
 internal fun LicenseReader(document: LicenseDocument) {
     val assets = LocalContext.current.assets
-    val paragraphs = remember(document, assets) {
-        assets.open("licenses/${document.file}").bufferedReader(Charsets.UTF_8).use { noticeParagraphs(it.readText()) }
+    val paragraphs by produceState<List<String>>(emptyList(), document, assets) {
+        value = withContext(Dispatchers.IO) {
+            document.files.flatMap { filename ->
+                assets.open("licenses/$filename").bufferedReader(Charsets.UTF_8).use { noticeParagraphs(it.readText()) }
+            }
+        }
     }
     val paragraphGap = with(LocalDensity.current) { 21.sp.toDp() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().testTag("license-reader").verticalScroll(rememberScrollState())
-            .padding(horizontal = if (maxWidth < 360.dp) 16.dp else StockTraceLayout.pageInset)
-            .padding(top = 22.dp, bottom = 28.dp)) {
-            Text(document.title, Modifier.semantics { heading() }, style = sectionStyle.copy(fontSize = 22.sp, lineHeight = 33.sp))
-            Spacer(Modifier.height(12.dp))
-            Text(document.subtitle, style = bodyStyle, color = StockTraceColors.secondaryText)
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = StockTraceColors.divider)
-            Spacer(Modifier.height(12.dp))
-            paragraphs.forEachIndexed { index, paragraph ->
-                if (index > 0) Spacer(Modifier.height(paragraphGap))
-                Text(paragraph, Modifier.testTag("license-paragraph-$index"), style = bodyStyle)
+        val inset = if (maxWidth < 360.dp) 16.dp else StockTraceLayout.pageInset
+        LazyColumn(Modifier.fillMaxSize().testTag("license-reader"),
+            contentPadding = PaddingValues(start = inset, end = inset, top = 22.dp, bottom = 28.dp)) {
+            item {
+                Column {
+                    Text(document.title, Modifier.semantics { heading() }, style = sectionStyle.copy(fontSize = 22.sp, lineHeight = 33.sp))
+                    Spacer(Modifier.height(12.dp))
+                    Text(document.subtitle, style = bodyStyle, color = StockTraceColors.secondaryText)
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = StockTraceColors.divider)
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+            itemsIndexed(paragraphs) { index, paragraph ->
+                Text(paragraph, Modifier.padding(top = if (index == 0) 0.dp else paragraphGap)
+                    .testTag("license-paragraph-$index"), style = bodyStyle)
             }
         }
     }
