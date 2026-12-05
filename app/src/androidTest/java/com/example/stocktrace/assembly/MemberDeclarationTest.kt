@@ -1,11 +1,16 @@
 package com.example.stocktrace.assembly
 
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.example.stocktrace.MainActivity
 import com.example.stocktrace.ui.design.StockTraceTheme
@@ -14,6 +19,47 @@ import org.junit.Test
 
 class MemberDeclarationTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test fun shortLegendsKeepTheirFigmaTopAndRowSpacing() {
+        val slices = listOf("LG전자", "삼성전자", "SK하이닉스").mapIndexed { index, name ->
+            PortfolioSlice(index + 1, name, 10000.toBigDecimal(), 33.toBigDecimal())
+        }
+        val all = PortfolioFilter("COMPLETE", 30000.toBigDecimal(), 0, emptyList(), slices)
+        val self = all.copy(totalValueKrw = 20000.toBigDecimal(), slices = slices.take(2))
+        val portfolio = MemberPortfolio("2025-12-30", mapOf(OwnerFilter.ALL to all, OwnerFilter.SELF to self,
+            OwnerFilter.FAMILY to self))
+        val report = AssemblyResult.Holdings(AssemblyMember("m", "가상", null, null, "LINKED"),
+            null, null, emptyList(), portfolio = portfolio)
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                StockTraceTheme {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                        Box(Modifier.requiredWidth(427.dp)) {
+                            MemberDeclarationScreen(AssemblyYear(2026, "2025-12-31", "EXAMPLE"), report,
+                                header = {}, loadState = {})
+                        }
+                    }
+                }
+            }
+        }
+        fun assertCenters(vararg expected: Int) {
+            val top = ui.onNodeWithTag("assembly-portfolio-chart").getUnclippedBoundsInRoot().top
+            var previous = 0.0
+            expected.forEachIndexed { index, center ->
+                val row = ui.onNodeWithTag("assembly-portfolio-slot-${index + 1}").getUnclippedBoundsInRoot()
+                val measured = ((row.top.value + row.bottom.value) / 2 - top.value).toDouble()
+                org.junit.Assert.assertEquals("범례 ${index + 1} 중심", center.toDouble(), measured, 3.0)
+                if (index > 0) org.junit.Assert.assertEquals("범례 행 간격",
+                    (center - expected[index - 1]).toDouble(), measured - previous, 1.0)
+                previous = measured
+            }
+        }
+        assertCenters(78, 114, 150)
+        ui.onNodeWithTag("assembly-portfolio-self").performClick()
+        assertCenters(91, 139)
+        ui.onNodeWithTag("assembly-portfolio-family").performClick()
+        assertCenters(91, 139)
+    }
 
     @Test fun selectingOwnersUpdatesTheStockListAndKeepsTheOriginalDocument() {
         val family = PortfolioFilter("COMPLETE", 0.toBigDecimal(), 0, emptyList(), emptyList())

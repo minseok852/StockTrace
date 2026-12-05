@@ -118,7 +118,9 @@ private fun PortfolioChart(date: String?, mode: String, data: PortfolioFilter) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)) { ring(); Legend(data.slices) }
                 else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     ring()
-                    Box(Modifier.weight(1f)) { Legend(data.slices) }
+                    val shortLegend = data.slices.size in 2..3
+                    val alignment = if (shortLegend) Alignment.Top else Alignment.CenterVertically
+                    Box(Modifier.weight(1f).align(alignment)) { Legend(data.slices, shortLegend) }
                 }
             }
         }
@@ -134,12 +136,19 @@ private fun ChartTotal(totalLabel: String) {
 }
 
 @Composable
-private fun Legend(slices: List<PortfolioSlice>) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun Legend(slices: List<PortfolioSlice>, shortBesideRing: Boolean = false) {
+    val twoRows = shortBesideRing && slices.size == 2
+    val gap = when {
+        twoRows -> 24.dp
+        shortBesideRing -> 12.dp
+        else -> 4.dp
+    }
+    Column(Modifier.fillMaxWidth().padding(top = if (twoRows) 13.dp else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(gap)) {
         for (slice in slices) {
             val amount = portfolioWon(slice.valueKrw)
             val percent = portfolioPercent(slice.percent)
-            Row(Modifier.fillMaxWidth().heightIn(min = 32.dp)
+            Row(Modifier.fillMaxWidth().heightIn(min = if (shortBesideRing) 24.dp else 32.dp)
                 .testTag("assembly-portfolio-slot-" + if (slice.slot == 0) "other" else slice.slot.toString())
                 .semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
