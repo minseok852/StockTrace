@@ -107,6 +107,7 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
         if (search.state.value.query.isNotEmpty()) search.setQuery("")
         route = Route.SEARCH
     }
+    val closeSearch = { route = searchOrigin }
     val destinations = HomeDestinations(search = enterSearch, stock = { detailCode = it },
         insider = { code, side, to -> detailSide = side; detailTo = to; detailCode = code },
         disclosure = { target -> receipt = target; receiptRow = null })
@@ -117,7 +118,8 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
             guide != null -> guide = null
             detailCode != null -> closeDetail()
             route == Route.ASSEMBLY -> route = Route.TRACKING
-            else -> route = if (route == Route.SEARCH) searchOrigin else Route.HOME
+            route == Route.SEARCH -> closeSearch()
+            else -> route = Route.HOME
         }
     }
     Surface(Modifier.fillMaxSize()) {
@@ -177,7 +179,7 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
                                 else disclosures.data.orEmpty().distinctBy { it.stockCode ?: it.companyName }
                             }
                             StockSearchScreen(results, search::setQuery, search::loadMore, search::retry,
-                                { detailCode = it }, recent, heart)
+                                { detailCode = it }, closeSearch, recent, heart)
                         }
                         Route.FAVORITES -> {
                             val tradingDate = state.stocks.data?.items?.map { it.tradingDate }?.distinct()?.singleOrNull()

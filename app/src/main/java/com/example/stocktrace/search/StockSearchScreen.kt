@@ -18,8 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -41,6 +43,7 @@ internal fun StockSearchScreen(
     loadMore: () -> Unit,
     retry: () -> Unit,
     openStock: (String) -> Unit,
+    onBack: () -> Unit,
     recent: List<RecentDisclosure> = emptyList(),
     heart: @Composable (String) -> Unit
 ) {
@@ -50,17 +53,22 @@ internal fun StockSearchScreen(
     val query = state.query.trim()
     val showRecent = (focused || restoreRecent) && query.isEmpty() && recent.isNotEmpty()
     val listState = key(query, showRecent) { rememberLazyListState() }
-    Column(Modifier.fillMaxSize().padding(horizontal = StockTraceLayout.pageInset)) {
-        Spacer(Modifier.height(16.dp))
-        Text("기업 검색", style = StockTraceType.brand)
-        Spacer(Modifier.height(20.dp))
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            IconButton(onClick = onBack, modifier = Modifier.size(StockTraceLayout.touchTarget)) {
+                Icon(painterResource(R.drawable.stock_back), "뒤로가기", Modifier.size(20.dp))
+            }
+            Text("기업 검색", Modifier.semantics { heading() }, style = StockTraceType.brand)
+        }
+        Spacer(Modifier.height(23.dp))
         BasicTextField(
             value = state.query, onValueChange = { restoreRecent = false; onQuery(it) }, singleLine = true,
             textStyle = StockTraceType.body.copy(color = StockTraceColors.text),
             cursorBrush = SolidColor(StockTraceColors.text),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { restoreRecent = false; focusManager.clearFocus() }),
-            modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+            modifier = Modifier.padding(horizontal = StockTraceLayout.pageInset).fillMaxWidth().onFocusChanged { focused = it.isFocused }
                 .semantics { contentDescription = "기업명 또는 종목코드 검색" },
             decorationBox = { field ->
                 Row(Modifier.fillMaxWidth().heightIn(min = StockTraceLayout.searchHeight)
@@ -79,7 +87,7 @@ internal fun StockSearchScreen(
         )
         Spacer(Modifier.height(20.dp))
         LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = StockTraceLayout.pageInset)) {
             if (showRecent) {
                 item { Text("최근 공시한 기업", style = StockTraceType.sectionTitle) }
                 items(recent, key = { it.receiptNo }) { disclosure ->

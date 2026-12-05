@@ -23,7 +23,7 @@ class StockSearchScreenTest {
         compose.runOnUiThread {
             compose.activity.setContent {
                 StockTraceTheme {
-                    StockSearchScreen(state, { state = state.copy(query = it) }, {}, {}, {}, listOf(recent)) {}
+                    StockSearchScreen(state, { state = state.copy(query = it) }, {}, {}, {}, onBack = {}, recent = listOf(recent)) {}
                 }
             }
         }
@@ -50,7 +50,7 @@ class StockSearchScreenTest {
         compose.runOnUiThread {
             compose.activity.setContent {
                 StockTraceTheme {
-                    StockSearchScreen(state, { state = state.copy(query = it) }, {}, { retries++ }, { opened = it }) { code ->
+                    StockSearchScreen(state, { state = state.copy(query = it) }, {}, { retries++ }, { opened = it }, onBack = {}) { code ->
                         AccountHeart(code, code == favorite, true) { favorite = if (favorite == code) null else code }
                     }
                 }

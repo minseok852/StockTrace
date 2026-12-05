@@ -621,7 +621,7 @@ class StockSearchLauncherQaTest {
                                         Tasks.await(login, 45, TimeUnit.SECONDS).user!!.uid
                                     }
                                 }) { heart ->
-                                    StockSearchScreen(results, {}, {}, {}, { error("The heart opened a detail page") }, heart = heart)
+                                    StockSearchScreen(results, {}, {}, {}, { error("The heart opened a detail page") }, onBack = {}, heart = heart)
                                 }
                             }
                         }
