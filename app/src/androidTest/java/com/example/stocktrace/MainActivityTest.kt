@@ -27,7 +27,7 @@ class MainActivityTest {
             "데이터 출처" to "임원·주요주주 보고",
             "이용약관" to "서비스 범위 · 시안",
             "개인정보처리방침" to "계정과 관심 종목 · 시안",
-            "오픈소스 라이선스" to "앱에서 사용하는 라이브러리"
+            "오픈소스 라이선스" to "라이브러리"
         )
         guides.forEachIndexed { index, (title, firstHeading) ->
             compose.onNodeWithText(title).performScrollTo().performClick()

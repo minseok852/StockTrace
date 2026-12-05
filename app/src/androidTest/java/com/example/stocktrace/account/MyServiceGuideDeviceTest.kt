@@ -1,7 +1,6 @@
 package com.example.stocktrace.account
 
 import android.graphics.Bitmap
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -61,7 +60,7 @@ class MyServiceGuideDeviceTest {
             for ((i, guide) in ServiceGuide.entries.withIndex()) {
                 ui.onNodeWithText(guide.title).performScrollTo().performClick()
                 ui.onNodeWithText("마이").assertDoesNotExist()
-                ui.onNodeWithText(guide.sections.first().first).assertIsDisplayed()
+                ui.onNodeWithText(guide.sections.firstOrNull()?.first ?: "라이브러리").assertIsDisplayed()
                 capture("$layout-guide-$i")
                 for ((heading, body) in guide.sections) {
                     ui.onNodeWithText(heading).performScrollTo().assertIsDisplayed()
@@ -80,17 +79,34 @@ class MyServiceGuideDeviceTest {
                     ui.onNodeWithText("마지막 조회 시각", substring = true).performScrollTo().assertIsDisplayed()
                 }
                 if (guide == ServiceGuide.LICENSES) {
-                    ui.onNodeWithText("라이선스 고지 · 시안").performScrollTo().assertIsDisplayed()
-                    val notices = listOf("Noto Sans KR 라이선스" to "NotoSansKR-OFL.txt",
-                        "Google Sans 라이선스" to "GoogleSans-OFL.txt", "Google Sans 상표 고지" to "GoogleSans-TRADEMARKS.md")
-                    for ((label, filename) in notices) {
-                        val notice = context.assets.open("licenses/$filename").bufferedReader().use { it.readText() }
-                        ui.onNodeWithText(label).performScrollTo().performClick()
-                        ui.onNodeWithText(notice).performScrollTo().assertIsDisplayed()
-                        ui.onNodeWithText(label).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "펼쳐짐"))
-                        ui.onNodeWithText(label).performScrollTo().performClick()
-                        ui.onNodeWithText(notice).assertDoesNotExist()
-                        ui.onNodeWithText(label).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "접힘"))
+                    val notices = (libraryLicenses + fontLicenses).map { it.id to it.document } +
+                        ("trademark" to LicenseDocument.TRADEMARK)
+                    for ((index, entry) in notices.withIndex()) {
+                        val (id, document) = entry
+                        val row = ui.onNodeWithTag("license-row-$id").performScrollTo().assertHasClickAction()
+                        val before = row.getUnclippedBoundsInRoot().top
+                        row.performClick()
+                        ui.onNodeWithText(document.title).assertIsDisplayed()
+                        val originals = document.files.map { file ->
+                            context.assets.open("licenses/$file").bufferedReader().use { it.readText() }
+                        }
+                        val paragraphs = originals.flatMap(::noticeParagraphs)
+                        fun words(text: String) = text.trim().replace(Regex("\\s+"), " ")
+                        assertEquals(words(originals.joinToString(" ")), words(paragraphs.joinToString(" ")))
+                        ui.waitUntil(10000) { ui.onAllNodesWithTag("license-paragraph-0").fetchSemanticsNodes().isNotEmpty() }
+                        val reader = ui.onNodeWithTag("license-reader")
+                        val mustRead = if (paragraphs.size <= 100) paragraphs.indices.toList() else
+                            listOf(0, noticeParagraphs(originals.first()).size, paragraphs.size / 2, paragraphs.lastIndex)
+                        for (paragraphIndex in mustRead) {
+                            val tag = "license-paragraph-$paragraphIndex"
+                            if (ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) reader.performScrollToIndex(paragraphIndex + 1)
+                            ui.onNodeWithTag(tag).assertTextEquals(paragraphs[paragraphIndex])
+                        }
+                        reader.performScrollToIndex(paragraphs.size)
+                        ui.onNodeWithTag("license-paragraph-${paragraphs.lastIndex}").assertIsDisplayed()
+                        if (index % 2 == 0) ui.onNodeWithContentDescription("뒤로가기").performClick()
+                        else activity.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                        assertEquals(before, row.assertIsDisplayed().getUnclippedBoundsInRoot().top)
                     }
                 }
                 if (i % 2 == 0) ui.onNodeWithContentDescription("뒤로가기").performClick()
@@ -110,7 +126,8 @@ class MyServiceGuideDeviceTest {
             capture("$layout-member")
             for ((i, guide) in ServiceGuide.entries.withIndex()) {
                 ui.onNodeWithText(guide.title).performScrollTo().performClick()
-                ui.onNodeWithText(guide.sections.last().second).performScrollTo().assertIsDisplayed()
+                if (guide == ServiceGuide.LICENSES) ui.onNodeWithTag("license-row-trademark").performScrollTo().assertIsDisplayed()
+                else ui.onNodeWithText(guide.sections.last().second).performScrollTo().assertIsDisplayed()
                 if (i % 2 == 0) activity.onActivity { it.onBackPressedDispatcher.onBackPressed() }
                 else ui.onNodeWithContentDescription("뒤로가기").performClick()
                 ui.onNodeWithText("마이").assertIsSelected()

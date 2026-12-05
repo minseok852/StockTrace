@@ -101,3 +101,16 @@ python tools/collect-disclosure-basis.py basis.tsv 2026-11-18 2026-11-26 KR74718
 
 - **Google G**. 공식 번들의 `Android + Web/PNG @4x/Light/Theme=Light, Show text=Yes, Shape=Pill, Platform=Android+Web@4x.png`(720×160px)에서 로고 영역 (48, 40)–(128, 120)을 추출했다. 원본 픽셀을 유지한 80×80px 이미지를 xxxhdpi 리소스로 포함해 20dp로 표시한다. 로고는 Google의 브랜드 자산이며 앱에서 Google 인증을 시작하는 버튼에 브랜딩 가이드에 따라 사용한다. [공식 Android 원본 ZIP](https://developers.google.com/static/identity/images/signin-assets.zip) · [Google 브랜드 사용 지침](https://about.google/brand-resource-center/guidance/)
 - **Google Sans Medium**. Google Fonts에서 제공하는 500 굵기의 정적 TTF(`GoogleSans-Medium`)를 그대로 포함했다. 이 파일에 없는 한글 글리프는 Android의 한글 대체 글꼴로 표시한다. Google Sans Project Authors의 SIL Open Font License 1.1 전문과 상표 고지를 APK의 `assets/licenses/`에 동봉했다. [공식 배포 색인](https://fonts.googleapis.com/css2?family=Google+Sans:wght@500) · [사용한 TTF 원본](https://fonts.gstatic.com/s/googlesans/v76/4Ua_rENHsxJlGDuGo1OIlJfC6l_24rlCK1Yo_Iqcsih3SAyH6cAwhX9RFD48TE63OOYKtrw2IKli.ttf) · [OFL 원문](https://github.com/google/fonts/blob/main/ofl/googlesans/OFL.txt) · [상표 고지](https://github.com/google/fonts/blob/main/ofl/googlesans/TRADEMARKS.md)
+
+## Android 릴리스의 라이선스 표
+
+마이의 표는 `releaseRuntimeClasspath` 루트가 직접 선택한 라이브러리 12개와 패키징한 글꼴 2개를 안내한다. Kotlin 표준 라이브러리는 Android 플러그인이 직접 추가한다. Compose와 Firebase BOM은 버전 제약을 제공하는 플랫폼이며, 테스트 의존성은 별도 구성에서 해석한다. JVM 회귀 테스트가 Gradle의 실제 루트 모듈·버전을 표와 대조한다.
+
+| 배포 모듈 | 원문과 확인 범위 |
+|---|---|
+| Activity Compose 1.13.0, Material 3 1.4.0, Core KTX 1.19.1, Lifecycle Runtime Compose 2.11.0, Credentials 및 Credentials Play Services Auth 각 1.6.0 | 여섯 Android AAR의 `META-INF/androidx/**/LICENSE.txt` 바이트가 같아 Apache 전문을 공유한다. [Google Maven](https://maven.google.com/web/index.html) |
+| Coil Compose 2.7.0 | POM의 Apache 선언과 Coil Contributors의 저작권이 들어간 [2.7.0 LICENSE.txt](https://github.com/coil-kt/coil/blob/2.7.0/LICENSE.txt)를 사용한다. |
+| Gson 2.11.0 | 릴리스의 [LICENSE](https://github.com/google/gson/blob/gson-parent-2.11.0/LICENSE), [README 저작권](https://github.com/google/gson/tree/gson-parent-2.11.0#license), 같은 버전 소스 JAR의 저작권 고지를 포함한다. |
+| Cloud Firestore 26.0.1 | [배포 POM](https://dl.google.com/dl/android/maven2/com/google/firebase/firebase-firestore/26.0.1/firebase-firestore-26.0.1.pom)이 지정한 Apache 전문과 소스 JAR의 저작권 고지를 포함한다. 이 AAR의 `third_party_licenses.txt`는 0바이트다. |
+| Firebase Authentication 24.0.1 및 Google ID 1.1.1 | 두 배포 POM이 지정한 Android SDK 약관 영문(2026-04-28)과 각 AAR의 서로 다른 `third_party_licenses.txt` 전문을 별도로 동봉한다. [Auth POM](https://dl.google.com/dl/android/maven2/com/google/firebase/firebase-auth/24.0.1/firebase-auth-24.0.1.pom) · [Google ID POM](https://dl.google.com/dl/android/maven2/com/google/android/libraries/identity/googleid/googleid/1.1.1/googleid-1.1.1.pom) · [약관 원문](https://developer.android.com/studio/terms.html?hl=en) |
+| Kotlin Standard Library 2.2.10 | Apache 전문, JetBrains의 저작권, 공통·JVM 표준 라이브러리에 적용되는 GWT·ThreeTenBP·Guava·Boost 저작권 및 고지를 담았다. [2.2.10 라이선스 및 적용 경로](https://github.com/JetBrains/kotlin/tree/v2.2.10/license) |

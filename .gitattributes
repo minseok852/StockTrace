@@ -1,0 +1,5 @@
+# Keep the notice byte-identical to the upstream AndroidX AARs, including its trailing empty line.
+app/src/main/assets/licenses/AndroidX-Apache-2.0.txt text eol=lf whitespace=-blank-at-eof
+# These are verbatim AAR notice bundles with their original whitespace.
+app/src/main/assets/licenses/*-ThirdParty.txt -text -whitespace
+app/src/main/assets/licenses/Kotlin-Stdlib-Notices.txt text eol=lf -whitespace

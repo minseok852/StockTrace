@@ -1,7 +1,26 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.attributes.Category
+
 plugins {
     id("com.google.gms.google-services") version "4.6.0" apply false
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+abstract class ReleaseLicenseTestArgs : CommandLineArgumentProvider {
+    @get:Input abstract val coordinates: ListProperty<String>
+    override fun asArguments() = listOf("-Dstocktrace.releaseLibraries=" + coordinates.get().joinToString(","))
+}
+
+// Compare the notice table with shipped direct modules, including the Kotlin runtime added by AGP.
+tasks.withType<Test>().configureEach {
+    val releaseLibraries = configurations.named("releaseRuntimeClasspath").flatMap { it.incoming.resolutionResult.rootComponent }.map { root ->
+        root.dependencies.filterIsInstance<ResolvedDependencyResult>().filter { dependency ->
+            !dependency.isConstraint && dependency.resolvedVariant.attributes.getAttribute(Category.CATEGORY_ATTRIBUTE)?.name == Category.LIBRARY
+        }.map { (it.selected.id as ModuleComponentIdentifier).displayName }.sorted()
+    }
+    jvmArgumentProviders.add(objects.newInstance<ReleaseLicenseTestArgs>().apply { coordinates.set(releaseLibraries) })
 }
 
 if (file("google-services.json").exists()) {
