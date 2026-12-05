@@ -72,6 +72,29 @@ internal fun portfolioPercent(percent: BigDecimal): String {
 internal fun PortfolioFilter.emptyStockMessage() =
     if (coverage == "COMPLETE") "해당 명의로 신고된 종목이 없어요." else "해당 명의의 신고 종목을 확인할 수 없어요."
 
+internal const val notHeldAtReferenceDate = "신고 기준일 미보유"
+
+internal fun PortfolioStock.reportedQuantityLabel(): String = when (quantity?.signum()) {
+    null -> "수량 미확인"
+    0 -> notHeldAtReferenceDate
+    else -> quantity.portfolioNumber() + "주"
+}
+
+internal fun PortfolioStock.reportedOwnersLabel(): String {
+    if (quantity?.signum() == 0) return "신고 명의 · " + owners.joinToString(" · ") { it.reportedName() }
+    return owners.joinToString(" · ") { owner ->
+        val quantityLabel = when (owner.quantity?.signum()) {
+            null -> "수량 미확인"
+            0 -> "미보유"
+            else -> owner.quantity.portfolioNumber() + "주"
+        }
+        owner.reportedName() + " " + quantityLabel
+    }
+}
+
+private fun PortfolioOwner.reportedName() =
+    if (relationship == "FAMILY_UNKNOWN" && quantity?.signum() == 0) "관계 미확인 가족" else relationship.ownerLabel()
+
 internal fun String.ownerLabel() = when (this) {
     "SELF" -> "의원"
     "SPOUSE" -> "배우자"

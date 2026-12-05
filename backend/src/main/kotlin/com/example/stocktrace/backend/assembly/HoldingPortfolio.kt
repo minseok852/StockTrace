@@ -6,7 +6,7 @@ import java.math.MathContext
 internal data class ClosingSession(val date: String, val currency: String, val prices: Map<String, Long>)
 
 private data class ValuationRow(val stockKey: String, val holding: Holding, val close: BigDecimal?) {
-    val quantity = holding.quantityExact?.toBigDecimal() ?: holding.quantity?.toBigDecimal()
+    val quantity = holding.reportedQuantity
     val amount = close?.let { price -> quantity?.multiply(price) }
     val role = if (holding.position.relationship == "FAMILY") holding.familyRole ?: "FAMILY_UNKNOWN"
                else holding.position.relationship

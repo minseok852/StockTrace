@@ -7,6 +7,11 @@ import com.google.gson.JsonObject
 import java.net.URLEncoder
 
 private val decimalShareCount = Regex("[0-9]+\\.[0-9]+")
+private val exactPriorCount = Regex("[0-9]+(?:\\.[0-9]+)?")
+private val exactChange = Regex("-?[0-9]+(?:\\.[0-9]+)?")
+
+private fun JsonObject.exactCount(key: String, format: Regex) =
+    optional(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf(format::matches)
 
 internal class AssemblyRepository(private val api: AccountStocks) {
     suspend fun years(): List<AssemblyYear> {
@@ -75,8 +80,8 @@ internal class AssemblyRepository(private val api: AccountStocks) {
                     DeclaredHolding(row.text("stockCode"), row.required("stockName"), row.required("relationship"),
                         row.long("previousShares"), row.long("shares"), row.long("deltaShares"), row.required("comparisonStatus"),
                         ReportPresence.entries.find { it.name == presence } ?: ReportPresence.UNKNOWN,
-                        row.optional("sharesExact")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
-                            ?.asString?.takeIf(decimalShareCount::matches))
+                        row.exactCount("sharesExact", decimalShareCount), row.exactCount("previousSharesExact", exactPriorCount),
+                        row.exactCount("deltaSharesExact", exactChange))
                 }, year.verifiedPersonalSource(personal), body.optional("portfolio")?.asJsonObject?.memberPortfolio())
             }
         }
