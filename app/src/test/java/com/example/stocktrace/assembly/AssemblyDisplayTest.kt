@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AssemblyDisplayTest {
+    @Test fun holderSummaryIdentifiesPartialCoverageAlongsideTheCountAndQuantity() {
+        val holders = AssemblyResult.Members(emptyList(), 2, null, "PARTIAL")
+        assertEquals("일부 자료에서 확인된 본인 보유분\n2명 · 129주", holders.holderSummary(129))
+        assertEquals("일부 자료에서 확인된 본인 보유분\n2명 · 수량 미확인", holders.holderSummary(null))
+        assertEquals("본인 명의 2명 · 129주", holders.copy(coverage = "COMPLETE").holderSummary(129))
+        assertEquals("본인 보유분 (자료 범위 미확인)\n2명 · 수량 미확인", holders.copy(coverage = null).holderSummary(null))
+    }
+
     @Test fun rosterCaptionIdentifiesTheYearAndWhoIsIncluded() {
         val year = AssemblyYear(2026, "2025-12-31", "EXAMPLE")
         assertEquals("2026년 공개 기준 · 가상 의원 명단", year.rosterCaption())

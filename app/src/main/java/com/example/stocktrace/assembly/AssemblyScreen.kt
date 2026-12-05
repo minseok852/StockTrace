@@ -242,7 +242,7 @@ internal fun AssemblyScreen(actions: AssemblyActions, corporate: () -> Unit) {
                             val selected = partyStocks?.items?.find { it.stockCode == page.id }
                             if (result.total > 0) item {
                                 val quantity = selected?.takeIf { it.holderCount == result.total }?.shares
-                                SectionTitle("본인 명의 ${result.total.grouped()}명 · " + (quantity?.let { it.grouped() + "주" } ?: "수량 미확인"))
+                                SectionTitle(result.holderSummary(quantity))
                             } else item {
                                 Note(when (result.coverage) {
                                     "COMPLETE" -> "이 기준일에 본인 명의로 보유한 의원이 없어요."
