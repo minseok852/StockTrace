@@ -100,10 +100,14 @@ internal class AssemblyApi(private val load: () -> AssemblyReports) {
                 val code = params["stockCode"]?.let(::stock)
                 val status = params["reportStatus"]?.also { require(it in setOf("LINKED", "UNLINKED")) }
                 val q = params["q"].orEmpty().trim()
-                val rows = report.roster(party).filter { it.name.startsWith(q) && (code == null || it.self(code) > 0) &&
-                    (status == null || it.status == status) }.sortedWith(compareByDescending<Member> { it.name == q }
-                    .thenBy { it.name }.thenBy { it.id }).map { it.fields() }
-                page(checkNotNull(start), rows) + mapOf("total" to rows.size)
+                val members = report.roster(party).filter { it.name.startsWith(q) && (status == null || it.status == status) }
+                    .sortedWith(compareByDescending<Member> { it.name == q }.thenBy { it.name }.thenBy { it.id })
+                val rows = if (code == null) members.map { it.fields() } else members.mapNotNull { member ->
+                    val shares = member.self(code)
+                    if (shares > 0) member.fields() + ("shares" to shares) else null
+                }
+                val result = page(checkNotNull(start), rows) + ("total" to rows.size)
+                if (code == null) result else result + ("coverage" to report.coverage(party, code))
             }
             else -> if (parts.first() == "stocks") data.stockParties(report, stock(parts[1])) else {
                 require(parts[1].isNotBlank())

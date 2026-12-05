@@ -20,7 +20,7 @@ internal data class AssemblyParty(val partyId: String, val partyName: String, va
 internal data class AssemblyStock(val stockCode: String, val stockName: String, val holderCount: Int?,
     val shares: Long?, val previousShares: Long?, val deltaShares: Long?)
 internal data class AssemblyMember(val memberId: String, val name: String, val partyId: String?,
-    val partyName: String?, val reportStatus: String)
+    val partyName: String?, val reportStatus: String, val shares: Long? = null)
 internal enum class ReportPresence { CURRENT, PREVIOUS_ONLY, UNKNOWN }
 internal data class DeclaredHolding(val stockCode: String?, val stockName: String, val relationship: String,
     val previousShares: Long?, val shares: Long?, val deltaShares: Long?, val comparisonStatus: String,
@@ -34,7 +34,8 @@ internal sealed interface AssemblyResult {
     data class Stocks(val items: List<AssemblyStock>, val coverage: String, override val nextCursor: String?) : AssemblyResult
     data class StockParties(val stockCode: String, val stockName: String, val holderCount: Int?,
         val shares: Long?, val coverage: String, val items: List<PartyHolding>) : AssemblyResult
-    data class Members(val items: List<AssemblyMember>, val total: Int, override val nextCursor: String?) : AssemblyResult
+    data class Members(val items: List<AssemblyMember>, val total: Int, override val nextCursor: String?,
+                       val coverage: String? = null) : AssemblyResult
     data class Holdings(val member: AssemblyMember, val previousYear: Int?, val sourceUrl: String?,
                         val items: List<DeclaredHolding>, val declarationSourceUrl: String? = null,
                         val portfolio: MemberPortfolio? = null) : AssemblyResult

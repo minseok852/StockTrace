@@ -49,6 +49,31 @@ class AssemblyDataTest {
     private suspend fun AssemblyActions.finished(query: AssemblyQuery): HomeSection<AssemblyResult> =
         state.first { it.sections[query]?.loading == false }.sections.getValue(query)
 
+    @Test fun stockHolderPagesKeepThePartyAndStockAndReadOnlyTheSuppliedPersonalQuantity() {
+        val query = AssemblyQuery.Members(partyId = "test-party", stockCode = "123456")
+        val first = "/assembly/members?year=2026&partyId=test-party&stockCode=123456&limit=20"
+        fun row(id: String, quantity: String) =
+            """{"memberId":"$id","name":"같은이름","partyId":"test-party","reportStatus":"LINKED"$quantity}"""
+        serve({ path -> when (path) {
+            "/assembly/years" -> 200 to years
+            first -> 200 to """{$current,"total":2,"coverage":"PARTIAL","nextCursor":"next","items":[${row("a", ""","shares":3400""")}]}"""
+            "$first&cursor=next" -> 200 to """{$current,"total":2,"coverage":"PARTIAL","items":[${row("b", "")}]}"""
+            else -> error(path)
+        } }) { actions, paths ->
+            actions.start()
+            actions.state.first { it.year != null }
+            actions.load(query)
+            val page = actions.finished(query).data as AssemblyResult.Members
+            assertEquals("PARTIAL", page.coverage)
+            assertEquals(3400L, page.items.single().shares)
+            actions.loadMore(query)
+            val members = actions.finished(query).data as AssemblyResult.Members
+            assertEquals(listOf("a","b"), members.items.map { it.memberId })
+            assertEquals(listOf(3400L, null), members.items.map { it.shares })
+            assertEquals(listOf("/assembly/years", first, "$first&cursor=next"), paths)
+        }
+    }
+
     @Test fun onlyLinkedOfficialDeclarationsExposeTheSuppliedGazetteAndPdfFragment() {
         val official = current.replace("EXAMPLE", "OFFICIAL")
         val cases = listOf(

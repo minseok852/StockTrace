@@ -24,6 +24,16 @@ internal fun AssemblyParty.stockCountLabel(): String = when {
     else -> "${stockCount.grouped()}종목"
 }
 
+internal fun AssemblyResult.Members.holderSummary(shares: Long?): String {
+    val quantity = shares?.let { it.grouped() + "주" } ?: "수량 미확인"
+    val amounts = "${total.grouped()}명 · $quantity"
+    return when (coverage) {
+        "COMPLETE" -> "본인 명의 $amounts"
+        "PARTIAL" -> "일부 자료에서 확인된 본인 보유분\n$amounts"
+        else -> "본인 보유분 (자료 범위 미확인)\n$amounts"
+    }
+}
+
 internal fun AssemblyStock.quantityLabel(showChange: Boolean): String = listOfNotNull(
     holderCount?.let { it.grouped() + "명" } ?: "인원 미확인",
     shares?.let { it.grouped() + "주" } ?: "수량 미확인",
