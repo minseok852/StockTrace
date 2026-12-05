@@ -141,7 +141,12 @@ internal fun HomeScreen(state: HomeState, actions: HomeActions, destinations: Ho
                 if (rows.isEmpty()) Empty("최근 공시가 없어요.")
                 rows.forEach { row ->
                     Column(Modifier.fillMaxWidth().open(destinations.disclosure?.let { { it(row.receiptNo) } }).padding(vertical = 8.dp)) {
-                        Text((if (row.isCorrection) "정정 · " else "") + row.companyName, style = StockTraceType.stockName)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Box(Modifier.clearAndSetSemantics {}) {
+                                StockLogo(row.stockCode.orEmpty(), row.companyName)
+                            }
+                            Text((if (row.isCorrection) "정정 · " else "") + row.companyName, style = StockTraceType.stockName)
+                        }
                         Note(listOfNotNull(row.filedOn, row.reporterName, row.position).joinToString(" · "))
                         row.holdingDeltaShares?.let { Note("보유량 변동 " + (if (it > 0) "+" else "") + it.grouped() + "주") }
                     }

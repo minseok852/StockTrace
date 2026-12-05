@@ -5,10 +5,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class HomeDisplayTest {
-    @Test fun exactTradeAmountKeepsSmallAndIrregularWonAmounts() {
+    @Test fun tradeAmountsUseKoreanUnitsAndMarkRoundedValues() {
+        assertEquals("0원", "0".toBigDecimal().wonLabel())
+        assertEquals("9,999원", "9999".toBigDecimal().wonLabel())
+        assertEquals("1만 원", "10000".toBigDecimal().wonLabel())
+        assertEquals("1억 원", "100000000".toBigDecimal().wonLabel())
         assertEquals("7.2억 원", "720000000".toBigDecimal().wonLabel())
         assertEquals("9,600만 원", "96000000".toBigDecimal().wonLabel())
-        assertEquals("7,706,001원", "7706001".toBigDecimal().wonLabel())
+        assertEquals("약 770.6만 원", "7706001".toBigDecimal().wonLabel())
+        assertEquals("약 18.71억 원", "1870584655".toBigDecimal().wonLabel())
+        assertEquals("약 1억 원", "99999999".toBigDecimal().wonLabel())
+        assertEquals("1.25조 원", "1250000000000".toBigDecimal().wonLabel())
     }
 
     @Test fun exchangeRateUsesWonAndIndexUsesPercent() {

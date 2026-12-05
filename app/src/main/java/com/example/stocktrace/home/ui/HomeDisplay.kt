@@ -2,19 +2,31 @@ package com.example.stocktrace.home.ui
 
 import com.example.stocktrace.home.state.*
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
 internal fun Number.grouped(): String = DecimalFormat("#,##0.################", DecimalFormatSymbols(Locale.KOREA)).format(this)
+
+private val tenThousand = BigDecimal.valueOf(10_000)
+private val tradeAmountUnits = listOf("만 원", "억 원", "조 원")
+
 internal fun BigDecimal.wonLabel(): String {
-    val hundredMillion = movePointLeft(8).stripTrailingZeros()
-    val tenThousand = movePointLeft(4).stripTrailingZeros()
-    return when {
-        hundredMillion.abs() >= BigDecimal.ONE && hundredMillion.scale() <= 1 -> hundredMillion.grouped() + "억 원"
-        tenThousand.abs() >= BigDecimal.ONE && tenThousand.scale() <= 0 -> tenThousand.grouped() + "만 원"
-        else -> grouped() + "원"
-    }
+    if (abs() < tenThousand) return grouped() + "원"
+
+    val units = tradeAmountUnits.iterator()
+    var scaled = this
+    var unit: String
+    var rounded: BigDecimal
+    do {
+        unit = units.next()
+        scaled = scaled.movePointLeft(4)
+        rounded = scaled.setScale(2, RoundingMode.HALF_UP)
+    } while (rounded.abs() >= tenThousand && units.hasNext())
+
+    val prefix = if (rounded.compareTo(scaled) == 0) "" else "약 "
+    return prefix + rounded.grouped() + unit
 }
 
 internal fun BigDecimal?.signed(unit: String) = when {
