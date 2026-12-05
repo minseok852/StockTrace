@@ -151,12 +151,16 @@ private fun StockTraceApp(activity: MainActivity, actions: HomeActions, search: 
             }
             val code = detailCode
             if (code != null) {
-                LaunchedEffect(code, detailSide, detailTo) { detail.open(code, detailSide, detailTo) }
+                LaunchedEffect(code, detailSide, detailTo) { detail.open(code, detailSide ?: TradeSide.BUY, detailTo) }
                 val detailState by detail.state.collectAsStateWithLifecycle()
                 AccountScreen(activity) { heart ->
                     StockDetail(code, detailState, actions::onStockDetailOpened, closeDetail,
                         detail::retry, detail::loadMore, detail::openMembers, detail::showChart,
-                        detail::showChartDays, detail::loadReceipt, detail::retryReceipt, heart)
+                        detail::showChartDays, detail::loadReceipt, detail::retryReceipt,
+                        selectSide = { side ->
+                            detailTo = detailState.trades.data?.to ?: detailTo
+                            detailSide = side
+                        }, heart = heart)
                 }
                 return@Column
             }

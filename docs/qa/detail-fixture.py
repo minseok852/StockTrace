@@ -93,8 +93,17 @@ class DetailFixture(search["SearchFixture"]):
             rows = [disclosure(i) for i in range(2)] if args["stockCode"] == "005930" else []
             return self.reply(200, dict(items=rows, counts=dict(total=len(rows), increase=len(rows)//2,
                 decrease=len(rows)//2, unchanged=0, unknown=0), period=None, nextCursor=None))
+        if path.startswith("disclosures/"):
+            receipt = path.split("/")[-1]
+            for i in range(len(people)):
+                row = trade(i)
+                if row["receiptNo"] == receipt:
+                    return self.reply(200, dict(disclosure(i), transactions=[dict(row, securityType="보통주")]))
+            return self.reply(404, {"code": "NOT_FOUND"})
         if path == "insider-trades":
-            if args.get("scope") != "RANKED_EXECUTIVES" or args.get("days") != "30" or args.get("to") != period["to"]:
+            latest = args.get("period") == "LATEST_COMPLETE" and "to" not in args
+            pinned = args.get("to") == period["to"] and "period" not in args
+            if args.get("scope") != "RANKED_EXECUTIVES" or args.get("days") != "30" or not (latest or pinned):
                 return self.reply(400, {"code": "INVALID_QUERY"})
             code, side = args.get("stockCode"), args.get("tradeType")
             rows = [contribution(code, side)] if code in catalog and side in names and (mode == "ranks" or code == "005930") else []

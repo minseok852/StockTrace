@@ -30,7 +30,7 @@ internal data class AssemblyHolding(val year: Int?, val referenceDate: String?, 
 internal data class StockMember(val memberId: String, val name: String, val partyName: String?)
 
 internal data class StockDetailState(
-    val code: String? = null, val side: TradeSide? = null, val to: String? = null,
+    val code: String? = null, val side: TradeSide = TradeSide.BUY, val to: String? = null,
     val chartFiledOn: String? = null,
     val quote: HomeSection<AccountStock> = HomeSection(),
     val chart: HomeSection<StockChart> = HomeSection(),
@@ -44,7 +44,7 @@ internal data class StockDetailState(
 
 internal interface StockDetailActions {
     val state: StateFlow<StockDetailState>
-    fun open(code: String, side: TradeSide? = null, to: String? = null)
+    fun open(code: String, side: TradeSide = TradeSide.BUY, to: String? = null)
     fun close()
     fun retry(area: DetailArea)
     fun loadMore(area: DetailArea)
