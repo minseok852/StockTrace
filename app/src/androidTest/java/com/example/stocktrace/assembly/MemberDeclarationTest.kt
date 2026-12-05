@@ -20,6 +20,30 @@ import org.junit.Test
 class MemberDeclarationTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    @Test fun explicitZeroIsScopedToTheReportedOwnerAndRemainsNumericInTheComparison() {
+        val member = AssemblyMember("m", "신고자", null, null, "LINKED")
+        val zero = 0.toBigDecimal()
+        val stock = PortfolioStock("005930", "삼성전자", 0, zero, null, null, null,
+            listOf(PortfolioOwner("SPOUSE", zero)))
+        val filter = PortfolioFilter("UNAVAILABLE", null, 1, listOf(stock), emptyList())
+        val portfolio = MemberPortfolio(null, OwnerFilter.entries.associateWith { filter })
+        val row = DeclaredHolding("005930", "삼성전자", "SPOUSE", 50, 0, -50, "DECREASE", ReportPresence.CURRENT)
+        val result = AssemblyResult.Holdings(member, 2025, null, listOf(row), portfolio = portfolio)
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                StockTraceTheme { MemberDeclarationScreen(AssemblyYear(2026, "2025-12-31", "OFFICIAL"),
+                    result, header = {}, loadState = {}) }
+            }
+        }
+        val list = ui.onNode(hasScrollAction())
+        val card = hasTestTag("assembly-portfolio-stock-005930")
+        list.performScrollToNode(card)
+        ui.onNode(card).assert(hasText("신고 기준일 미보유") and hasText("신고 명의 · 배우자"))
+        list.performScrollToNode(hasText("직전 신고와 비교 보기"))
+        ui.onNodeWithText("직전 신고와 비교 보기").performClick()
+        list.performScrollToNode(hasText("직전 50주 · 이번 0주 · 50주 감소"))
+    }
+
     @Test fun shortLegendsKeepTheirFigmaTopAndRowSpacing() {
         val slices = listOf("LG전자", "삼성전자", "SK하이닉스").mapIndexed { index, name ->
             PortfolioSlice(index + 1, name, 10000.toBigDecimal(), 33.toBigDecimal())

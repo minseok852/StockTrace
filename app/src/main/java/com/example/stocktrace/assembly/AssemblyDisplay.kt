@@ -29,15 +29,36 @@ internal fun AssemblyStock.quantityLabel(showChange: Boolean): String = listOfNo
     if (showChange) deltaShares?.let(::holdingChangeLabel) ?: "증감 미확인" else null
 ).joinToString(" · ")
 
+private val DeclaredHolding.hasZeroQuantity: Boolean
+    get() = if (shares != null) shares == 0L else sharesExact?.toBigDecimalOrNull()?.signum() == 0
+
 internal fun DeclaredHolding.amountLabel(): String {
+    if (reportPresence == ReportPresence.PREVIOUS_ONLY) return "수량 미확인"
+    if (hasZeroQuantity) return if (reportPresence == ReportPresence.CURRENT) notHeldAtReferenceDate else "수량 미확인"
     val quantity = shares?.grouped() ?: sharesExact ?: return "수량 미확인"
     return "${quantity}주"
 }
 
 internal fun DeclaredHolding.comparisonNote(mode: String): String? {
-    val previous = previousShares ?: return null
-    if (mode != "OFFICIAL" && shares != null) return null
-    val prior = "직전 ${previous.grouped()}주"
-    return if (shares != null && deltaShares != null && comparisonStatus != "UNKNOWN")
-        "$prior · ${holdingChangeLabel(deltaShares)}" else prior
+    val previous = previousSharesExact ?: previousShares?.grouped() ?: return null
+    val prior = "직전 ${previous}주"
+    if (reportPresence == ReportPresence.PREVIOUS_ONLY || (hasZeroQuantity && reportPresence != ReportPresence.CURRENT))
+        return prior
+    val reported = sharesExact ?: shares?.grouped() ?: return prior
+    val delta = deltaSharesExact?.toBigDecimalOrNull() ?: deltaShares?.toBigDecimal()
+    val change = when {
+        delta == null -> null
+        comparisonStatus == "DECREASE" && delta.signum() < 0 -> delta.abs().portfolioNumber() + "주 감소"
+        comparisonStatus == "INCREASE" && delta.signum() > 0 -> delta.portfolioNumber() + "주 증가"
+        comparisonStatus == "UNCHANGED" && delta.signum() == 0 -> "0주 변동 없음"
+        else -> null
+    }
+    val decreasing = comparisonStatus == "DECREASE" && change != null
+    if (mode != "OFFICIAL" && !hasZeroQuantity && !decreasing && shares != null) return null
+    val current = when {
+        hasZeroQuantity -> "이번 0주"
+        decreasing -> "이번 ${reported}주"
+        else -> null
+    }
+    return listOfNotNull(prior, current, change).joinToString(" · ")
 }

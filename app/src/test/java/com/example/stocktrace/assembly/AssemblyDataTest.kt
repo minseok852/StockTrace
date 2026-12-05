@@ -128,7 +128,8 @@ class AssemblyDataTest {
         val values = listOf(
             """"shares":null,"sharesExact":"10.709951"""" to "10.709951주",
             """"shares":null,"sharesExact":"0.012345678901234567890"""" to "0.012345678901234567890주",
-            """"shares":0,"sharesExact":null""" to "0주",
+            """"shares":0,"sharesExact":null,"reportPresence":"CURRENT","previousSharesExact":"4.167491","deltaSharesExact":"-4.167491"""" to "신고 기준일 미보유",
+            """"shares":0,"sharesExact":null""" to "수량 미확인",
             """"shares":1240""" to "1,240주",
             """"shares":null,"sharesExact":null""" to "수량 미확인",
             """"shares":null""" to "수량 미확인",
@@ -148,6 +149,9 @@ class AssemblyDataTest {
             actions.load(query)
             val result = actions.finished(query).data as AssemblyResult.Holdings
             assertEquals(values.map { it.second }, result.items.map { it.amountLabel() })
+            assertEquals("4.167491", result.items[2].previousSharesExact)
+            assertEquals("-4.167491", result.items[2].deltaSharesExact)
+            assertNull(result.items[3].previousSharesExact)
         }
     }
 

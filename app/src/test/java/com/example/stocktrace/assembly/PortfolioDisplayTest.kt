@@ -5,6 +5,21 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PortfolioDisplayTest {
+    @Test fun onlyExplicitZeroInTheSelectedOwnersMeansNotHeldAtTheReferenceDate() {
+        val zero = "0.000".toBigDecimal()
+        val spouse = PortfolioOwner("SPOUSE", zero)
+        val tiny = "0.00000000000001".toBigDecimal()
+        val stock = PortfolioStock(null, "종목", 0, zero, null, null, null, listOf(spouse))
+        assertEquals("신고 기준일 미보유", stock.reportedQuantityLabel())
+        assertEquals("신고 명의 · 배우자", stock.reportedOwnersLabel())
+        val mixed = stock.copy(quantity = tiny, owners = listOf(spouse, PortfolioOwner("CHILD", tiny)))
+        assertEquals("0.00000000000001주", mixed.reportedQuantityLabel())
+        assertEquals("배우자 미보유 · 자녀 0.00000000000001주", mixed.reportedOwnersLabel())
+        val partial = stock.copy(quantity = null, owners = listOf(spouse, PortfolioOwner("CHILD", null)))
+        assertEquals("수량 미확인", partial.reportedQuantityLabel())
+        assertEquals("배우자 미보유 · 자녀 수량 미확인", partial.reportedOwnersLabel())
+    }
+
     @Test fun mappedPortfolioPreservesServerOrderSlotsAndExactQuantities() {
         val self = """{"coverage":"PARTIAL","totalValueKrw":"1200.25","excludedRowCount":1,
             "stocks":[{"stockCode":null,"stockName":"주식","slot":3,"quantity":"10.709951","valueKrw":"1200.25",

@@ -184,9 +184,7 @@ private fun PortfolioStockCard(stock: PortfolioStock) {
                 StockLogo(stock.stockCode.orEmpty(), stock.stockName, 32.dp)
                 Column {
                     Text(stock.stockName, style = StockTraceType.stockName)
-                    Text(stock.owners.joinToString(" · ") { owner ->
-                        owner.relationship.ownerLabel() + " " + (owner.quantity?.let { it.portfolioNumber() + "주" } ?: "수량 미확인")
-                    }, style = StockTraceType.supporting, color = StockTraceColors.secondaryText)
+                    Text(stock.reportedOwnersLabel(), style = StockTraceType.supporting, color = StockTraceColors.secondaryText)
                     if (stock.valueKrw == null) Note("평가액 미확인")
                     else if (stock.excludedRowCount > 0) Note("일부 수량만 평가")
                 }
@@ -195,7 +193,7 @@ private fun PortfolioStockCard(stock: PortfolioStock) {
         val quantity: @Composable (Alignment.Horizontal) -> Unit = { alignment ->
             Column(horizontalAlignment = alignment) {
                 Text("신고 수량", style = StockTraceType.supporting.copy(fontSize = 11.sp), color = StockTraceColors.secondaryText)
-                Text(stock.quantity?.let { it.portfolioNumber() + "주" } ?: "수량 미확인", style = StockTraceType.stockName)
+                Text(stock.reportedQuantityLabel(), style = StockTraceType.stockName)
             }
         }
         val quantityWidth = maxWidth * 0.43f

@@ -75,7 +75,18 @@ class AssemblyDisplayTest {
         assertEquals(null, compared.comparisonNote("EXAMPLE"))
         assertEquals("직전 1,000주", compared.copy(comparisonStatus = "UNKNOWN").comparisonNote("OFFICIAL"))
         assertEquals(null, family.comparisonNote("OFFICIAL"))
-        assertEquals("0주", compared.copy(shares = 0).amountLabel())
+        val zero = compared.copy(shares = 0, deltaShares = -1000L, comparisonStatus = "DECREASE", reportPresence = ReportPresence.CURRENT)
+        assertEquals("신고 기준일 미보유", zero.amountLabel())
+        assertEquals("직전 1,000주 · 이번 0주 · 1,000주 감소", zero.comparisonNote("OFFICIAL"))
+        assertEquals("수량 미확인", zero.copy(reportPresence = ReportPresence.PREVIOUS_ONLY).amountLabel())
+        assertEquals("수량 미확인", zero.copy(reportPresence = ReportPresence.UNKNOWN).amountLabel())
+        val reduced = zero.copy(previousShares = 10, shares = 6, deltaShares = -4)
+        assertEquals("직전 10주 · 이번 6주 · 4주 감소", reduced.comparisonNote("OFFICIAL"))
+        val fraction = zero.copy(previousShares = null, previousSharesExact = "4.167491", deltaShares = null,
+            deltaSharesExact = "-4.167491")
+        assertEquals("직전 4.167491주 · 이번 0주 · 4.167491주 감소", fraction.comparisonNote("OFFICIAL"))
+        assertEquals("직전 4.167491주 · 이번 0주", fraction.copy(comparisonStatus = "UNKNOWN").comparisonNote("OFFICIAL"))
+        assertEquals("직전 4.167491주", fraction.copy(shares = null, reportPresence = ReportPresence.PREVIOUS_ONLY).comparisonNote("OFFICIAL"))
     }
 
     @Test fun partyCountDistinguishesVerifiedZeroPartialCountsAndMissingRecords() {
