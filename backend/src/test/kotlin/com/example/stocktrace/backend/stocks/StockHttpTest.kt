@@ -107,9 +107,14 @@ class StockHttpTest {
             assertEquals(72000L, get("/005930/chart", 200)["points"].asJsonArray.single().asJsonObject["priceKrw"].asLong)
             for (days in listOf(7, 30, 365)) {
                 val chart = get("/005930/chart?days=$days", 200)
-                assertEquals(today.minusDays(days - 1L).toString(), chart["period"].asJsonObject["from"].asString)
-                assertEquals(today.toString(), chart["period"].asJsonObject["to"].asString)
-                assertEquals(today.minusDays(1).toString(), chart["points"].asJsonArray.single().asJsonObject["date"].asString)
+                val week = if (days == 7) closedMarketWeek(today) else emptyList()
+                assertEquals(week, chart["weekdays"].asJsonArray.map { it.asString })
+                val from = week.firstOrNull() ?: today.minusDays(days - 1L).toString()
+                val to = week.lastOrNull() ?: today.toString()
+                assertEquals(from, chart["period"].asJsonObject["from"].asString)
+                assertEquals(to, chart["period"].asJsonObject["to"].asString)
+                val yesterday = today.minusDays(1).toString()
+                assertEquals(listOf(yesterday).filter { it in from..to }, chart["points"].asJsonArray.map { it.asJsonObject["date"].asString })
             }
             get("/005930/chart?days=8", 400, "INVALID_ARGUMENT")
             get("/005930/chart?days=7&filedOn=$today", 400, "INVALID_ARGUMENT")

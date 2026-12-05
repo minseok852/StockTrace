@@ -21,6 +21,8 @@
 
 ## 기업 공시·시세·환율에 사용하는 외부 서비스
 
+기업 상세 7일 차트의 휴장 판정은 한국 시간의 토·일요일과 `backend/src/main/resources/krx-weekday-closures.txt`의 평일 휴장일을 사용한다. 파일에는 2025~2026년 휴장일과 2027년 예정일을 기록했다. 임시 휴장 공지와 다음 연도 일정이 나오면 이 파일을 갱신한다. 종가는 별도로 금융위원회 수신값을 사용한다. [한국거래소 휴장일](https://open.krx.co.kr/contents/MKD/01/0110/01100305/MKD01100305.jsp) · [2025년 일정 대조](https://alltimehigh.co.kr/kr-market-holiday-calendar/) · [2026년 일정 대조](https://atsview.com/calendar/2026) · [2027년 예정일 대조](https://exchanges.com/ko/stocks/korea-exchange)
+
 | 제공기관과 자료 | 용도 | 현재 상태 |
 |---|---|---|
 | 금융감독원 OpenDART · [공시서류 원본](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019003) | 임원·주요주주의 거래 사유, 수량, 주당 단가 | 공시 표본 10건의 대표 행 14개 대조. [검증 기록](./공시-단가-검증.md) |

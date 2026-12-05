@@ -20,7 +20,8 @@ data class StockSummary(val stockCode: String, val stockName: String, val compan
 data class StockPage(val total: Int, val items: List<StockSummary>, val nextCursor: String?)
 data class ChartPeriod(val from: String, val to: String)
 data class PricePoint(val date: String, val priceKrw: Long)
-data class StockChart(val stockCode: String, val period: ChartPeriod, val source: String, val status: String, val points: List<PricePoint>)
+data class StockChart(val stockCode: String, val period: ChartPeriod, val source: String, val status: String,
+    val points: List<PricePoint>, val weekdays: List<String> = emptyList())
 
 internal data class StockQuery(val term: String, val limit: Int, val codes: List<String>?, val cursor: String?) {
     companion object {
@@ -71,12 +72,15 @@ class StockCatalog(val version: String, listings: List<Listing>, closes: List<Da
 
     fun chart(code: String, today: LocalDate, filedOn: LocalDate? = null, days: Int = 30): StockChart? {
         val stock = detail(code) ?: return null
-        val from = filedOn?.minusDays(14) ?: today.minusDays(days - 1L)
-        val to = filedOn?.plusDays(14)?.coerceAtMost(today) ?: today
-        val period = ChartPeriod(from.toString(), to.toString())
+        val weekdays = if (days == 7 && filedOn == null) closedMarketWeek(today) else emptyList()
+        val period = when {
+            weekdays.isNotEmpty() -> ChartPeriod(weekdays.first(), weekdays.last())
+            filedOn != null -> ChartPeriod(filedOn.minusDays(14).toString(), minOf(filedOn.plusDays(14), today).toString())
+            else -> ChartPeriod(today.minusDays(days - 1L).toString(), today.toString())
+        }
         val points = history[code].orEmpty().values.filter { it.date in period.from..period.to }
             .map { PricePoint(it.date, it.priceKrw) }
-        return StockChart(code, period, stock.quote.source, if (points.isEmpty()) "UNAVAILABLE" else "AVAILABLE", points)
+        return StockChart(code, period, stock.quote.source, if (points.isEmpty()) "UNAVAILABLE" else "AVAILABLE", points, weekdays)
     }
 
     fun page(params: Map<String,String>): StockPage = page(StockQuery.parse(params))

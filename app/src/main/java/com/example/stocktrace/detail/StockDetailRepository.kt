@@ -21,7 +21,7 @@ internal class StockDetailRepository(private val api: AccountStocks) {
             ClosePoint(point.required("date"), requireNotNull(point.long("priceKrw")))
         }
         return StockChart(period.required("from"), period.required("to"), response.required("source"),
-            response.required("status"), points)
+            response.required("status"), points, response.getAsJsonArray("weekdays")?.map { it.asString }.orEmpty())
     }
 
     suspend fun disclosures(code: String, cursor: String?): DetailPage<IssuerDisclosure> {
