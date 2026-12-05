@@ -1,0 +1,2 @@
+# Keep the notice byte-identical to the upstream AndroidX AARs, including its trailing empty line.
+app/src/main/assets/licenses/AndroidX-Apache-2.0.txt text eol=lf whitespace=-blank-at-eof

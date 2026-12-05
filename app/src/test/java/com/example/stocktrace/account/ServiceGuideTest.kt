@@ -21,10 +21,20 @@ class ServiceGuideTest {
         assertTrue(rankings.contains("로그인 계정 수"))
     }
 
-    @Test fun licenseDraftRemainsVisibleAlongsideTheBundledNotices() {
-        val sections = ServiceGuide.LICENSES.sections.toMap()
-        assertEquals("배포 버전을 기준으로 라이브러리별 버전과 라이선스 전문을 제공할 예정이에요.",
-            sections["라이선스 고지 · 시안"])
-        assertTrue(sections.getValue("글꼴과 상표 고지").contains("SIL Open Font License 1.1"))
+    @Test fun releaseLibrariesShareTheirAarNoticeAndEachFontKeepsItsOwnNotice() {
+        assertEquals(listOf("AndroidX Activity Compose" to "1.13.0", "Compose Material 3" to "1.4.0",
+            "AndroidX Core KTX" to "1.19.1", "Lifecycle Runtime Compose" to "2.11.0"),
+            libraryLicenses.map { it.name to it.version })
+        assertEquals(setOf("AndroidX-Apache-2.0.txt"), libraryLicenses.map { it.document.file }.toSet())
+        assertEquals(listOf("Noto Sans KR" to "2.004-H2", "Google Sans" to "14.000"),
+            fontLicenses.map { it.name to it.version })
+        assertEquals(listOf("NotoSansKR-OFL.txt", "GoogleSans-OFL.txt"), fontLicenses.map { it.document.file })
+        assertEquals("GoogleSans-TRADEMARKS.md", LicenseDocument.TRADEMARK.file)
+    }
+
+    @Test fun readerReflowsPrintLineBreaksAndKeepsAllOriginalWordsAndPunctuation() {
+        val raw = "   First paper\r\n   Version 2.0\r\n\r\n   A sentence\r\n   spans lines.\r\n\r\nCopyright © Test\r\n"
+        assertEquals(listOf("First paper\nVersion 2.0", "A sentence spans lines.", "Copyright © Test"),
+            noticeParagraphs(raw))
     }
 }

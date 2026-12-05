@@ -1,17 +1,17 @@
 package com.example.stocktrace.account
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.example.stocktrace.R
 import com.example.stocktrace.ui.design.*
@@ -59,56 +59,40 @@ internal enum class ServiceGuide(val title: String, val sections: List<Pair<Stri
         "공개 전 확정 사항" to
             "처리 항목, 보관 기간, 삭제 요청 방법과 문의처는 정식 방침에 기재할 예정이에요."
     )),
-    LICENSES("오픈소스 라이선스", listOf(
-        "앱에서 사용하는 라이브러리" to
-            "AndroidX Activity Compose, Compose Material 3, Core KTX, Lifecycle Runtime Compose를 사용해요.",
-        "라이선스 고지 · 시안" to
-            "배포 버전을 기준으로 라이브러리별 버전과 라이선스 전문을 제공할 예정이에요.",
-        "글꼴과 상표 고지" to
-            "Noto Sans KR과 Google Sans의 SIL Open Font License 1.1 전문과 Google Sans 상표 고지를 아래에서 확인할 수 있어요."
-    ))
+    LICENSES("오픈소스 라이선스", emptyList())
 }
 
 internal val LocalOpenServiceGuide = staticCompositionLocalOf<(ServiceGuide) -> Unit> { {} }
 
 @Composable
 internal fun ServiceGuideScreen(guide: ServiceGuide, onBack: () -> Unit) {
+    val licenses = guide == ServiceGuide.LICENSES
+    var document by rememberSaveable(guide) { mutableStateOf<LicenseDocument?>(null) }
+    val tableScroll = rememberScrollState()
+    val goBack = { if (document == null) onBack() else document = null }
+    BackHandler(enabled = document != null) { document = null }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            IconButton(onClick = onBack) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = if (licenses) 12.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (licenses) 5.dp else 3.dp)) {
+            IconButton(onClick = goBack) {
                 Icon(painterResource(R.drawable.stock_back), "뒤로가기", Modifier.size(20.dp))
             }
-            Text(guide.title, Modifier.semantics { heading() }, style = StockTraceType.stockName)
+            Text(document?.screenTitle ?: guide.title, Modifier.semantics { heading() }, style = StockTraceType.stockName)
         }
         HorizontalDivider(color = StockTraceColors.divider)
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = StockTraceLayout.pageInset)
-            .padding(top = 24.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(26.dp)) {
-            guide.sections.forEach { (heading, body) ->
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(heading, Modifier.semantics { heading() }, style = StockTraceType.stateTitle)
-                    Text(body, style = StockTraceType.stateBody, color = StockTraceColors.secondaryText)
+        if (licenses) {
+            val selected = document
+            if (selected == null) LicenseTable(tableScroll) { document = it }
+            else LicenseReader(selected)
+        } else {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = StockTraceLayout.pageInset)
+                .padding(top = 24.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
+                guide.sections.forEach { (heading, body) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(heading, Modifier.semantics { heading() }, style = StockTraceType.stateTitle)
+                        Text(body, style = StockTraceType.stateBody, color = StockTraceColors.secondaryText)
+                    }
                 }
-            }
-            if (guide == ServiceGuide.LICENSES) FontNotices()
-        }
-    }
-}
-
-@Composable
-private fun FontNotices() {
-    val assets = LocalContext.current.assets
-    listOf("Noto Sans KR 라이선스" to "NotoSansKR-OFL.txt",
-        "Google Sans 라이선스" to "GoogleSans-OFL.txt",
-        "Google Sans 상표 고지" to "GoogleSans-TRADEMARKS.md").forEach { (label, file) ->
-        var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-        Column {
-            TextButton(onClick = { expanded = !expanded },
-                modifier = Modifier.semantics { stateDescription = if (expanded) "펼쳐짐" else "접힘" }) { Text(label) }
-            if (expanded) {
-                val notice = remember(file) { assets.open("licenses/$file").bufferedReader().use { it.readText() } }
-                Text(notice, style = StockTraceType.stateBody)
             }
         }
     }
