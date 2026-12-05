@@ -89,6 +89,21 @@ class AssemblyDisplayTest {
         assertEquals("직전 4.167491주", fraction.copy(shares = null, reportPresence = ReportPresence.PREVIOUS_ONLY).comparisonNote("OFFICIAL"))
     }
 
+    @Test fun filingStatementAndAnnualComparisonHaveDistinctEvidence() {
+        val same = DeclaredHolding("005930", "표본", "SELF", 10, 6, -4, "DECREASE",
+            ReportPresence.CURRENT, reportedDeltaSharesExact = "-4.000")
+        assertEquals("직전 10주 · 이번 6주", same.comparisonNote("OFFICIAL"))
+        assertEquals("신고서 기재 · 4주 감소", same.reportedChangeNote())
+        val different = same.copy(reportedDeltaSharesExact = "-3")
+        assertEquals("직전 신고 대비 · 직전 10주 · 이번 6주 · 4주 감소", different.comparisonNote("OFFICIAL"))
+        assertEquals("신고서 기재 · 3주 감소", different.reportedChangeNote())
+        val unmatched = same.copy(stockCode = null, previousShares = null, shares = 0, deltaShares = null,
+            comparisonStatus = "UNKNOWN", reportedDeltaSharesExact = "-4.167491")
+        assertEquals(null, unmatched.comparisonNote("OFFICIAL"))
+        assertEquals("신고서 기재 · 4.167491주 감소", unmatched.reportedChangeNote())
+        assertEquals(null, unmatched.copy(reportPresence = ReportPresence.PREVIOUS_ONLY).reportedChangeNote())
+    }
+
     @Test fun partyCountDistinguishesVerifiedZeroPartialCountsAndMissingRecords() {
         fun label(count: Int?, coverage: String) =
             AssemblyParty("p", "정당", 1, 1, count, coverage).stockCountLabel()

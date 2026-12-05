@@ -185,6 +185,7 @@ private fun PortfolioStockCard(stock: PortfolioStock) {
                 Column {
                     Text(stock.stockName, style = StockTraceType.stockName)
                     Text(stock.reportedOwnersLabel(), style = StockTraceType.supporting, color = StockTraceColors.secondaryText)
+                    stock.reportedChangeNotes().forEach { Note(it) }
                     if (stock.valueKrw == null) Note("평가액 미확인")
                     else if (stock.excludedRowCount > 0) Note("일부 수량만 평가")
                 }

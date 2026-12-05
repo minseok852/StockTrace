@@ -24,10 +24,11 @@ class MemberDeclarationTest {
         val member = AssemblyMember("m", "신고자", null, null, "LINKED")
         val zero = 0.toBigDecimal()
         val stock = PortfolioStock("005930", "삼성전자", 0, zero, null, null, null,
-            listOf(PortfolioOwner("SPOUSE", zero)))
+            listOf(PortfolioOwner("SPOUSE", zero, "-49.25")))
         val filter = PortfolioFilter("UNAVAILABLE", null, 1, listOf(stock), emptyList())
         val portfolio = MemberPortfolio(null, OwnerFilter.entries.associateWith { filter })
-        val row = DeclaredHolding("005930", "삼성전자", "SPOUSE", 50, 0, -50, "DECREASE", ReportPresence.CURRENT)
+        val row = DeclaredHolding("005930", "삼성전자", "SPOUSE", 50, 0, -50, "DECREASE", ReportPresence.CURRENT,
+            reportedDeltaSharesExact = "-49.25")
         val result = AssemblyResult.Holdings(member, 2025, null, listOf(row), portfolio = portfolio)
         ui.runOnUiThread {
             ui.activity.setContent {
@@ -38,10 +39,10 @@ class MemberDeclarationTest {
         val list = ui.onNode(hasScrollAction())
         val card = hasTestTag("assembly-portfolio-stock-005930")
         list.performScrollToNode(card)
-        ui.onNode(card).assert(hasText("신고 기준일 미보유") and hasText("신고 명의 · 배우자"))
+        ui.onNode(card).assert(hasText("신고 기준일 미보유") and hasText("신고 명의 · 배우자") and hasText("신고서 기재 · 49.25주 감소"))
         list.performScrollToNode(hasText("직전 신고와 비교 보기"))
         ui.onNodeWithText("직전 신고와 비교 보기").performClick()
-        list.performScrollToNode(hasText("직전 50주 · 이번 0주 · 50주 감소"))
+        list.performScrollToNode(hasText("직전 신고 대비 · 직전 50주 · 이번 0주 · 50주 감소"))
     }
 
     @Test fun shortLegendsKeepTheirFigmaTopAndRowSpacing() {

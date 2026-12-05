@@ -21,7 +21,7 @@ internal data class PortfolioFilter(val coverage: String, val totalValueKrw: Big
 internal data class PortfolioStock(val stockCode: String?, val stockName: String, val slot: Int, val quantity: BigDecimal?,
                                    val closePriceKrw: BigDecimal?, val valueKrw: BigDecimal?, val percent: BigDecimal?,
                                    val owners: List<PortfolioOwner>, val excludedRowCount: Int = 0)
-internal data class PortfolioOwner(val relationship: String, val quantity: BigDecimal?)
+internal data class PortfolioOwner(val relationship: String, val quantity: BigDecimal?, val reportedDeltaSharesExact: String? = null)
 internal data class PortfolioSlice(val slot: Int, val stockName: String, val valueKrw: BigDecimal, val percent: BigDecimal)
 
 internal fun JsonObject.memberPortfolio(): MemberPortfolio {
@@ -36,7 +36,7 @@ internal fun JsonObject.memberPortfolio(): MemberPortfolio {
                     stock.decimal("closePriceKrw"), stock.decimal("valueKrw"), stock.decimal("percent"),
                     stock.getAsJsonArray("owners").map { element ->
                         val row = element.asJsonObject
-                        PortfolioOwner(row.required("relationship"), row.decimal("quantity"))
+                        PortfolioOwner(row.required("relationship"), row.decimal("quantity"), row.reportedDelta())
                     }, stock.int("excludedRowCount") ?: 0)
             }, filter.getAsJsonArray("slices").map { item ->
                 val slice = item.asJsonObject
@@ -94,6 +94,13 @@ internal fun PortfolioStock.reportedOwnersLabel(): String {
 
 private fun PortfolioOwner.reportedName() =
     if (relationship == "FAMILY_UNKNOWN" && quantity?.signum() == 0) "관계 미확인 가족" else relationship.ownerLabel()
+
+internal fun PortfolioStock.reportedChangeNotes(): List<String> = owners.mapNotNull { owner ->
+    owner.reportedDeltaSharesExact?.toBigDecimalOrNull()?.let { change ->
+        val name = if (owners.size > 1) owner.reportedName() + " " else ""
+        "${name}신고서 기재 · ${change.shareChangeLabel()}"
+    }
+}
 
 internal fun String.ownerLabel() = when (this) {
     "SELF" -> "의원"

@@ -146,6 +146,7 @@ private fun DeclaredHoldingCard(row: DeclaredHolding, mode: String) {
                 Note("신고 수량")
                 Text(row.amountLabel(), style = StockTraceType.stockName.copy(fontSize = 17.sp, lineHeight = 25.sp))
                 row.comparisonNote(mode)?.let { Note(it) }
+                row.reportedChangeNote()?.let { Note(it) }
             }
         }
         if (maxWidth < 300.dp || LocalDensity.current.fontScale > 1.2f) {

@@ -20,10 +20,19 @@ class PortfolioDisplayTest {
         assertEquals("배우자 미보유 · 자녀 수량 미확인", partial.reportedOwnersLabel())
     }
 
+    @Test fun sourceChangesStayWithTheirDisclosedOwner() {
+        val spouse = PortfolioOwner("SPOUSE", 0.toBigDecimal(), "-4.167491")
+        val child = PortfolioOwner("CHILD", 6.toBigDecimal(), "2")
+        val stock = PortfolioStock(null, "예시", 0, 6.toBigDecimal(), null, null, null, listOf(spouse, child))
+        assertEquals(listOf("배우자 신고서 기재 · 4.167491주 감소", "자녀 신고서 기재 · 2주 증가"), stock.reportedChangeNotes())
+        assertEquals(listOf("신고서 기재 · 4.167491주 감소"), stock.copy(owners = listOf(spouse)).reportedChangeNotes())
+        assertEquals(emptyList<String>(), stock.copy(owners = listOf(spouse.copy(reportedDeltaSharesExact = null))).reportedChangeNotes())
+    }
+
     @Test fun mappedPortfolioPreservesServerOrderSlotsAndExactQuantities() {
         val self = """{"coverage":"PARTIAL","totalValueKrw":"1200.25","excludedRowCount":1,
             "stocks":[{"stockCode":null,"stockName":"주식","slot":3,"quantity":"10.709951","valueKrw":"1200.25",
-            "owners":[{"relationship":"SELF","quantity":"10.709951"}],"excludedRowCount":1}],
+            "owners":[{"relationship":"SELF","quantity":"10.709951","reportedDeltaSharesExact":"-0.125"}],"excludedRowCount":1}],
             "slices":[{"stockCode":null,"stockName":"주식","slot":3,"valueKrw":"1200.25","percent":"100"}]}"""
         val family = """{"coverage":"COMPLETE","totalValueKrw":"0","excludedRowCount":0,"stocks":[],"slices":[]}"""
         val portfolio = JsonParser.parseString("""{"priceDate":"2025-12-30","currency":"KRW",
@@ -34,6 +43,7 @@ class PortfolioDisplayTest {
         assertEquals(3, values.slices.single().slot)
         assertEquals("1,200.25원", portfolioWon(values.totalValueKrw!!))
         assertEquals("10.709951", values.stocks.single().owners.single().quantity?.toPlainString())
+        assertEquals(listOf("신고서 기재 · 0.125주 감소"), values.stocks.single().reportedChangeNotes())
         assertEquals(true, portfolio.filters.getValue(OwnerFilter.FAMILY).stocks.isEmpty())
     }
 
