@@ -31,6 +31,22 @@ class RosterSourcesTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 attach_pdf_fractions(wrong, 2026, declaration, {})
 
+    def test_reported_deltas_require_unambiguous_source_and_matching_reference(self):
+        texts = ["ETF(ADR) 0주(4.167491주 감 소), 가상 0.25주(0.250주 증가), 영 2주(0주 감소), "
+                 "미기재 4주, 모호 4주(1,2주 감소), 겹침 1주(3주 감소) 외국 2주(1주 증가)"]
+        from assembly_snapshot import position_fields
+        declaration = Declaration("국회의원", 17)
+        declaration.rows["본인"] = texts
+        def read(reference):
+            rows = [dict(position=dict(name=name, owner="self", relationship="SELF"), quantity=whole)
+                    for name, whole, _ in position_fields(texts)]
+            attach_pdf_fractions(dict(name="가상", holdings=rows), 2026, declaration, {}, reference)
+            return [r.get("reportedDeltaSharesExact") for r in rows]
+        self.assertEqual(["-4.167491", "0.250", "0", None, None, None],
+                         read({("가상","본인"): texts}))
+        self.assertEqual([None] * 6, read({("가상","본인"): [texts[0].replace("4.167491", "4.17")]}))
+        self.assertEqual([None] * 6, read({("가상","배우자"): texts}))
+
     def test_only_source_verified_children_enter_the_spouse_and_children_filter(self):
         for relationship, expected in [("장녀", "CHILD"), ("모", "OTHER_FAMILY")]:
             declaration = Declaration("국회의원", 17)

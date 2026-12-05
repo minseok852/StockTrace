@@ -11,7 +11,7 @@ internal data class Position(val code: String?, val name: String, val owner: Str
     val identity get() = code?.let { Triple(it, owner, relationship) }
 }
 internal data class Holding(val position: Position, val quantity: Long?, val quantityExact: String? = null,
-                           val familyRole: String? = null) {
+                           val familyRole: String? = null, val reportedDeltaSharesExact: String? = null) {
     val reportedQuantity get() = quantityExact?.toBigDecimal() ?: quantity?.toBigDecimal()
 }
 internal data class Member(val id: String, val name: String, val party: String?, val holdings: List<Holding>?,
@@ -25,7 +25,8 @@ internal data class Member(val id: String, val name: String, val party: String?,
             val whole = if (rows.all { it.quantity != null }) rows.sumOf { it.quantity!! } else null
             val exact = if (rows.any { it.quantityExact != null } && rows.all { it.quantity != null || it.quantityExact != null })
                 rows.sumOf { it.quantityExact?.toBigDecimal() ?: it.quantity!!.toBigDecimal() }.toPlainString() else null
-            rows.first().copy(quantity = whole, quantityExact = exact)
+            rows.first().copy(quantity = whole, quantityExact = exact,
+                reportedDeltaSharesExact = rows.singleOrNull()?.reportedDeltaSharesExact)
         } + unresolved
     }
     fun self(code: String) = holdings.orEmpty().filter { it.position.code == code && it.position.relationship == "SELF" }
@@ -135,7 +136,7 @@ internal class AssemblyReports(val years: List<AnnualReport>, val stocks: Map<St
                 "previousShares" to before, "previousSharesExact" to earlier?.quantityExact, "shares" to current,
                 "deltaShares" to change?.takeUnless { precisionNeeded }?.longValueExact(),
                 "deltaSharesExact" to change?.takeIf { precisionNeeded }?.stripTrailingZeros()?.toPlainString(),
-                "comparisonStatus" to status,
+                "comparisonStatus" to status, "reportedDeltaSharesExact" to latest?.reportedDeltaSharesExact,
                 "reportPresence" to presence, "sharesExact" to latest?.quantityExact)
         }
         return member.fields() + mapOf("previousYear" to prior?.year, "sourceUrl" to member.url,

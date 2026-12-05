@@ -75,22 +75,35 @@ def continuation(words, horizontal, edge):
     return " ".join(w[4] for w in row if details_left < (w[0]+w[2])/2 < right)
 
 
-QUANTITY = re.compile(r"(.+?)\s+((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*주"
-                      r"(?:\s*\(\s*[\d,.]+\s*주\s*(?:증가|감소)\s*\))?(?:\s+등)?\s*")
+NUMBER = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?"
+QUANTITY = re.compile(rf"(.+?)\s+({NUMBER})\s*주"
+                      r"(?:\s*\(\s*([\d,.]+)\s*주\s*(증가|감소)\s*\))?(?:\s+등)?\s*")
 
 
-def quantity_fields(item):
+def disclosed_amounts(item):
     item = re.sub(r"(\d)\s*,\s*(?=\d{3})", r"\1,", item.strip())
     item = re.sub(r"감\s+소(?=\s*\))", "감소", item)
     item = re.sub(r"증\s+가(?=\s*\))", "증가", item)
     m = QUANTITY.fullmatch(item)
     if not m:
-        return item.strip(), None, None
-    name, quantity = m.groups()
+        return item.strip(), None, None, None
+    name, quantity, change, direction = m.groups()
+    delta = None
+    if change and re.fullmatch(NUMBER, change) and not re.search(r"\d\s*주", name):
+        amount = change.replace(",", "")
+        if not amount.strip("0."):
+            delta = "0"
+        else:
+            integer, dot, fraction = amount.partition(".")
+            delta = ("-" if direction == "감소" else "") + (integer.lstrip("0") or "0") + dot + fraction
     digits = quantity.replace(",", "")
     if "." in digits and set(digits.split(".")[1]) != {"0"}:
-        return name, None, digits
-    return name, int(digits.split(".")[0]), None
+        return name, None, digits, delta
+    return name, int(digits.split(".")[0]), None, delta
+
+
+def quantity_fields(item):
+    return disclosed_amounts(item)[:3]
 
 
 def read_quantity(item):
@@ -98,7 +111,7 @@ def read_quantity(item):
     return name, whole
 
 
-def position_fields(rows):
+def disclosed_positions(rows):
     # A long PDF cell can continue on the next page, in the middle of a name or amount.
     text = ""
     for row in rows:
@@ -109,7 +122,11 @@ def position_fields(rows):
         text += row.strip()
     # A comma between digits belongs to a share quantity; commas inside company names
     # are retained unless following a complete share expression.
-    return [quantity_fields(item) for item in re.split(r"(?<=주),\s*|(?<=\)),\s*", text.strip()) if item]
+    return [disclosed_amounts(item) for item in re.split(r"(?<=주),\s*|(?<=\)),\s*", text.strip()) if item]
+
+
+def position_fields(rows):
+    return [fields[:3] for fields in disclosed_positions(rows)]
 
 
 def positions(rows):

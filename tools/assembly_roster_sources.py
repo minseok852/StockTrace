@@ -7,7 +7,8 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from assembly_snapshot import OFFICES, PDF_HASHES, RELATIONS, SOURCE, YEARS, member_header, position_fields, read_pdf, security_names
+from assembly_snapshot import (OFFICES, PDF_HASHES, RELATIONS, SOURCE, YEARS, annual_rows, compact,
+                               disclosed_positions, member_header, read_pdf, security_names)
 
 VERIFIED_HOLDINGS_SHA256 = "e21b0b044d6254b53db61af06983ded7da5e71651eba8b0782e540a09afcfe77"
 
@@ -78,19 +79,25 @@ def attach_verified_holdings(roster, edition):
     return dict(roster, members=members)
 
 
-def attach_pdf_fractions(member, year, declaration, owners):
+def attach_pdf_fractions(member, year, declaration, owners, reference=None):
     if member["holdings"] is None:
         return
     if declaration.errors:
         raise ValueError("unresolved official table")
-    source_rows = [(relation, fields) for relation, cells in declaration.rows.items()
-                   for fields in position_fields(cells)]
-    for row, (relation, (name, whole, fraction)) in zip(member["holdings"], source_rows, strict=True):
+    source_rows = []
+    for relation, cells in declaration.rows.items():
+        reference_cells = (reference or {}).get((member["name"], relation))
+        corroborated = reference_cells and compact("".join(reference_cells)) == compact("".join(cells))
+        for name, whole, fraction, delta in disclosed_positions(cells):
+            source_rows.append((relation, name, whole, fraction, delta if corroborated else None))
+    for row, (relation, name, whole, fraction, delta) in zip(member["holdings"], source_rows, strict=True):
         position = row["position"]
         role = RELATIONS[relation]
         owner = "self" if role == "SELF" else owners.get((str(year), member["name"], relation), f"{year}/{relation}")
         if (name, whole, role, owner) != (position["name"], row["quantity"], position["relationship"], position["owner"]):
             raise ValueError("holding and PDF stock or owner disagree")
+        if delta is not None:
+            row["reportedDeltaSharesExact"] = delta
         if role == "FAMILY":
             row["familyRole"] = "OTHER_FAMILY" if relation in ("부", "모") else "CHILD"
         if fraction is not None:
@@ -127,7 +134,11 @@ def main():
         parser.add_argument("--" + flag, type=Path, required=True)
     parser.add_argument("--verified-holdings", type=Path, help="reviewed official PDF extract for the local demo")
     parser.add_argument("--closing-prices-dir", type=Path, help="reviewed annual FSC domestic KRW closing sessions")
+    parser.add_argument("--reported-rows-dir", type=Path,
+                        help="cross-check the PDF quantity-change annotation with the annual listed-stock CSV")
     args = parser.parse_args()
+    if args.reported_rows_dir and not args.verified_holdings:
+        parser.error("--reported-rows-dir requires --verified-holdings")
     sessions = closing_sessions(args.closing_prices_dir) if args.closing_prices_dir else {}
     catalog = json.loads(args.catalog.read_text(encoding="utf-8-sig"))
     stocks = {stock["stockCode"]: stock["stockName"] for stock in catalog["listings"]}
@@ -152,9 +163,10 @@ def main():
                                  pages)
         roster = dict(year=year, referenceDate=f"{year-1}-12-31", mode="OFFICIAL", members=members)
         if editions:
+            reference = annual_rows(args.reported_rows_dir / f"{year}-listed-stock-rows.csv", year)[0] if args.reported_rows_dir else None
             roster = attach_verified_holdings(roster, editions[year])
             for member in roster["members"]:
-                attach_pdf_fractions(member, year, declarations[member["name"]], owners)
+                attach_pdf_fractions(member, year, declarations[member["name"]], owners, reference)
         if year in sessions:
             roster["closingSession"] = sessions[year]
         years.append(roster)

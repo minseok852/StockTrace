@@ -15,6 +15,49 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AssemblyTest {
+    @Test fun reportedChangeStaysOnItsCurrentDisclosureRowAndDoesNotSupplyPriorShares() {
+        val path = java.nio.file.Files.createTempFile("reported-change", ".json")
+        val api = configuredAssemblyApi(path.toString())
+        server.createContext("/api/v1/assembly/members") { exchange -> exchange.use(api::serve) }
+        fun row(code: String, name: String, qty: Long, delta: String? = null): String {
+            val extra = delta?.let { ""","reportedDeltaSharesExact":"$it"""" }.orEmpty()
+            return """{"position":{"code":$code,"name":"$name","owner":"self","relationship":"SELF"},"quantity":$qty$extra}"""
+        }
+        val code = """"000001""""
+        fun year(y: Int, rows: List<String>) =
+            """{"year":$y,"referenceDate":"${y-1}-12-31","mode":"EXAMPLE","members":[{"id":"qa","name":"가상","party":null,"url":null,"holdings":[${rows.joinToString()}]}]}"""
+        val prior = year(2025,listOf(row(code,"국내",8),row("null","해외",2,"1")))
+        fun publish(rows: List<String>) = java.nio.file.Files.writeString(path,
+            """{"stocks":{"000001":"국내"},"years":[$prior,${year(2026,rows)}]}""")
+        fun read() = get("members/qa/holdings?year=2026")
+        try {
+            val current = listOf(row("null","해외",0,"-4.167491"),row(code,"국내",4,"-2"),
+                row("null","명시 영",3,"0"),row("null","기존",1))
+            publish(current)
+            val result = read()
+            val items = result["items"].asJsonArray.map { it.asJsonObject }
+            val foreign = items.single { it["stockName"].asString == "해외" && it["reportPresence"].asString == "CURRENT" }
+            assertEquals("-4.167491", foreign["reportedDeltaSharesExact"]?.asString)
+            assertTrue(foreign["previousShares"].isJsonNull && foreign["deltaSharesExact"].isJsonNull)
+            val domestic = items.single { it["stockName"].asString == "국내" }
+            assertEquals(-4L, domestic["deltaShares"].asLong)
+            assertEquals("-2", domestic["reportedDeltaSharesExact"].asString)
+            assertTrue(items.last()["reportedDeltaSharesExact"].isJsonNull)
+            val stocks = result["portfolio"].asJsonObject["filters"].asJsonObject["ALL"].asJsonObject["stocks"].asJsonArray
+            fun ownerDelta(name: String) = stocks.single { it.asJsonObject["stockName"].asString == name }
+                .asJsonObject["owners"].asJsonArray.single().asJsonObject["reportedDeltaSharesExact"]
+            assertEquals("-4.167491", ownerDelta("해외").asString)
+            assertEquals("0", ownerDelta("명시 영").asString)
+            assertTrue(ownerDelta("기존").isJsonNull)
+            publish(listOf(row(code,"국내",3,"1"),row(code,"국내",1,"-2")))
+            val merged = read()
+            assertTrue(merged["items"].asJsonArray.first().asJsonObject["reportedDeltaSharesExact"].isJsonNull)
+            val firstStock = merged["portfolio"].asJsonObject["filters"].asJsonObject["ALL"].asJsonObject["stocks"].asJsonArray.first()
+            assertTrue(firstStock.asJsonObject["owners"].asJsonArray.single().asJsonObject["reportedDeltaSharesExact"].isJsonNull)
+            publish(listOf(row(code,"국내",3,"1E4")))
+            assertEquals("SERVICE_UNAVAILABLE",get("members/qa/holdings?year=2026",503)["code"].asString)
+        } finally { java.nio.file.Files.deleteIfExists(path) }
+    }
     @Test fun portfolioUsesOnlyAnnualClosesAndCurrentRowsAcrossOwnerFilters() {
         val path = java.nio.file.Files.createTempFile("portfolio", ".json")
         val api = configuredAssemblyApi(path.toString())
