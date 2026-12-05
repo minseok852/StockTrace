@@ -57,7 +57,8 @@ internal fun portfolio(holdings: List<Holding>, session: ClosingSession?): Field
             val slot = slots[stock.key] ?: 0
             if (value != null && value.signum() > 0) amountsBySlot.merge(slot, value, BigDecimal::add)
             val owners = group.groupBy { it.role }.map { (role, entries) ->
-                mapOf("relationship" to role, "quantity" to entries.quantity()?.decimal())
+                mapOf("relationship" to role, "quantity" to entries.quantity()?.decimal(),
+                    "reportedDeltaSharesExact" to entries.singleOrNull()?.holding?.reportedDeltaSharesExact)
             }
             mapOf("stockKey" to stock.key, "stockCode" to first.holding.position.code, "stockName" to first.holding.position.name,
                 "slot" to slot, "quantity" to group.quantity()?.decimal(), "owners" to owners,

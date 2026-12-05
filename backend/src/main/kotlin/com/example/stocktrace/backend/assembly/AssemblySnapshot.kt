@@ -106,6 +106,8 @@ private fun isAnnualDeclarationPage(year: Int, url: String): Boolean {
     return number in 1..pages && number.toString() == page
 }
 
+private val reportedDeltaPattern = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?")
+
 private fun decodeMember(row: JsonObject, codes: Set<String>, mode: String, year: Int): Member {
     val party = row.optionalText("party")
     require(party == null || party in parties)
@@ -124,7 +126,10 @@ private fun decodeMember(row: JsonObject, codes: Set<String>, mode: String, year
         require(exact == null || (qty == null && exact.matches(Regex("(0|[1-9][0-9]*)\\.[0-9]+"))))
         val familyRole = entry.get("familyRole")?.takeUnless { it.isJsonNull }?.text()
         require(familyRole == null || (relationship == "FAMILY" && familyRole in setOf("CHILD", "OTHER_FAMILY")))
-        Holding(Position(code, position.field("name").text(), position.field("owner").text(), relationship), qty, exact, familyRole)
+        val delta = entry.get("reportedDeltaSharesExact")?.takeUnless { it.isJsonNull }?.text()
+        require(delta == null || delta.matches(reportedDeltaPattern))
+        Holding(Position(code, position.field("name").text(), position.field("owner").text(), relationship), qty, exact,
+            familyRole, delta)
     }
     val url = row.optionalText("url")
     if (mode == "OFFICIAL" && holdings != null) {

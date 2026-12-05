@@ -102,7 +102,9 @@ API 명세에서 정한 계정·관심 종목 동기화에 더해, 이 초안은
 | `assetReleases/{releaseId}` | `publicYear, referenceDate, publishedOn, previousReleaseId?, sourceUrl?, datasetKind, coverageStatus` | 공개 연도와 재산 기준일을 구분한다. 시안의 2026년 공개 예시 기준일은 2025-12-31이다. 예시 자료와 실제 자료는 서로 다른 데이터셋에 두고 같은 합계에 넣지 않는다. |
 | `assetReleases/{releaseId}/members/{memberId}` | `nameAtRelease, partyIdAtRelease?, affiliationStatus, reportId?, reportLinkStatus, declarationSourceUrl?` | 동일한 의원의 연도 간 식별에는 안정적인 ID를 사용한다. 이름이 같은 의원을 구분하며, 탈당·당적 변경 후에도 과거 명단을 재현한다. 신고서 미연결과 본인 보유 0건을 구분한다. |
 | `assetReleases/{releaseId}/reports/{reportId}` | `memberId, sourceDocumentId, sourceUrl?, sourceLocator?, revision, status` | 의원별 원문과 정정 이력을 추적한다. 명단에서 유효본을 가리키고 정정 이전 신고의 행을 중복 집계하지 않는다. |
-| `assetReleases/{releaseId}/reports/{reportId}/holdings/{rowId}` | `memberId, ownerRelation, ownerKey?, reportedStockName, stockCode?, shares?, quantityExact?, sourceRowRef` | 원문 보유 행을 보존한다. 주식 종류·명의를 확인해 기존 종목과 연결한다. 매핑되지 않은 원문 행도 신고 상세에서 읽을 수 있다. |
+| `assetReleases/{releaseId}/reports/{reportId}/holdings/{rowId}` | `memberId, ownerRelation, ownerKey?, reportedStockName, stockCode?, shares?, quantityExact?, reportedDeltaSharesExact?, sourceRowRef` | 원문 보유 행을 보존한다. 주식 종류·명의를 확인해 기존 종목과 연결한다. 매핑되지 않은 원문 행도 신고 상세에서 읽을 수 있다. |
+
+로컬 신고 행의 `reportedDeltaSharesExact`에는 이번 공개의 해당 명의·종목 행에 명시된 주 수 증감을 저장한다. PDF 명세와 연도·명의별 CSV가 일치한 행만 값이 생긴다. 구버전 파일 또는 대조 자료가 없는 파일은 이 필드를 생략할 수 있다.
 
 - 로컬 명단 스냅샷은 공개 연도와 의원 ID별로 검증한 원문 시작 쪽을 선택 필드 `declarationSourceUrl`에 저장한다. 신고 자료를 구조화하지 않은 의원은 `holdings=null, url=null`로 남긴다. 보유 행의 `quantityExact`는 원문에서 확인한 소수 주 수량을 담는 선택적 십진 문자열이다. 해당 행의 `quantity`는 기존 정수 집계와의 호환을 위해 null을 유지한다.
 - 연도별 스냅샷의 선택 필드 `closingSession`에는 신고 기준일에 대응하는 `date, currency, prices{종목코드: 종가}`를 한 번 저장한다. 원문과 대조한 가족 행의 `familyRole`은 자녀 CHILD 또는 부모 OTHER_FAMILY다. 예전 파일에는 두 필드가 없을 수 있다. 서버는 스냅샷을 읽은 뒤 개인별 이번 신고 행으로 필터별 평가액을 계산한다.
