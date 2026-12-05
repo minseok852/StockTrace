@@ -93,16 +93,7 @@ class HomeScreenTest {
             null, null, "test", viewerCount = 17)
         val page = RankPage(listOf(stock), "2026-11-25", null)
         val screen = HomeState(fullSort = HomeSort.MOST_VIEWED, fullList = HomeSection(data = page))
-        val actions = object : HomeActions {
-            override val state = MutableStateFlow(screen)
-            override fun refresh() = error("unexpected refresh")
-            override fun retry(area: HomeArea) = error("unexpected retry")
-            override fun selectSort(sort: HomeSort) = error("unexpected selection")
-            override fun selectSide(side: TradeSide) = error("unexpected selection")
-            override fun openFullList(sort: HomeSort) = error("unexpected selection")
-            override fun closeFullList() = error("unexpected navigation")
-            override fun loadMore() = error("unexpected pagination")
-        }
+        val actions = unusedActions(screen)
         compose.activity.runOnUiThread {
             compose.activity.setContent {
                 StockTraceTheme { HomeScreen(screen, actions, HomeDestinations(search = {}), heart = {}) }
@@ -113,5 +104,38 @@ class HomeScreenTest {
         compose.onNodeWithText("시세 미제공").assertIsDisplayed()
         compose.onNodeWithText("보합").assertDoesNotExist()
         compose.onNodeWithText("거래량 4,321주").assertDoesNotExist()
+    }
+
+    @Test fun recentDisclosuresReserveLogoSpaceAndOpenTheSelectedReceipt() {
+        val samsung = RecentDisclosure("first", "2026-12-01", "005930", "삼성전자", null, null, false, null, "UNKNOWN")
+        val unlisted = samsung.copy(receiptNo = "second", stockCode = null, companyName = "종목코드가 없는 긴 회사 이름", isCorrection = true)
+        val screen = HomeState(disclosures = HomeSection(data = listOf(samsung, unlisted)))
+        var opened = ""
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                StockTraceTheme {
+                    HomeScreen(screen, unusedActions(screen), HomeDestinations(search = {}, disclosure = { opened = it }), heart = {})
+                }
+            }
+        }
+        for ((index, title) in listOf("삼성전자", "정정 · 종목코드가 없는 긴 회사 이름").withIndex()) {
+            val name = compose.onNodeWithText(title, useUnmergedTree = true).performScrollTo()
+            val date = compose.onAllNodesWithText("2026-12-01", useUnmergedTree = true)[index]
+            val inset = name.getUnclippedBoundsInRoot().left - date.getUnclippedBoundsInRoot().left
+            assertTrue("로고 32dp와 간격 5dp", inset in 36.dp..38.dp)
+            compose.onNodeWithText(title).performClick()
+            assertEquals(listOf(samsung, unlisted)[index].receiptNo, opened)
+        }
+    }
+
+    private fun unusedActions(screen: HomeState) = object : HomeActions {
+        override val state = MutableStateFlow(screen)
+        override fun refresh() = error("unexpected refresh")
+        override fun retry(area: HomeArea) = error("unexpected retry")
+        override fun selectSort(sort: HomeSort) = error("unexpected selection")
+        override fun selectSide(side: TradeSide) = error("unexpected selection")
+        override fun openFullList(sort: HomeSort) = error("unexpected selection")
+        override fun closeFullList() = error("unexpected navigation")
+        override fun loadMore() = error("unexpected pagination")
     }
 }
