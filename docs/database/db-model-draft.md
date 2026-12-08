@@ -4,7 +4,7 @@
 
 ## 1. 저장 위치와 접근 경로
 
-로컬 공시 목록의 첫 구현은 기존 원문 ZIP 폴더에 최초 수집 시작일(`collection-start.txt`)과 마지막 완료 목록(`disclosures.json`)을 보관한다. 목록 파일에는 접수 범위, 종목·발행사 연결, 공시별 보유량 증감과 거래 미리보기가 들어간다. 수집 완료 시 파일 전체를 교체하며 도중에 실패하면 직전 완료본을 유지한다. 아래 Firestore 구조는 후속 저장소 설계다.
+로컬 공시 목록의 첫 구현은 기존 원문 ZIP 폴더에 최초 수집 시작일(`collection-start.txt`)과 마지막 완료 목록(`disclosures.json`)을 보관한다. 목록 파일에는 접수 범위, 종목·발행사 연결, 공시별 보유량 증감과 거래 미리보기가 들어간다. 수집 완료 시 파일 전체를 교체하며 도중에 실패하면 직전 완료본을 유지한다. 아래 표에 현재 사용하는 저장 위치와 추가로 제안한 구조를 구분했다.
 
 **확정한 서비스 범위는 국내 상장 주식 전체 검색과 전체 상장기업의 임원·주요주주 소유상황보고(D002) 조회다.** 코스피·코스닥·코넥스의 상장 주식(보통주·우선주 등)을 대상으로 설계한다. 공시 유무와 관심 등록 여부는 검색 조건에 영향을 주지 않는다.
 
@@ -13,17 +13,19 @@ API 명세에서 정한 계정·관심 종목 동기화에 더해, 이 초안은
 | 저장 위치 | 저장하는 값 | 쓰는 곳과 읽는 곳 |
 |---|---|---|
 | Firebase Authentication | UID, Google 이름·이메일·프로필 | Android 로그인과 마이 화면에서 사용한다. 현재 화면에는 별도 회원 프로필 문서가 필요하지 않다. |
-| Cloud Firestore (사용 중) | 계정별 관심 관계 | 앱은 본인 하트를 구독·등록·해제하고 서버는 관심 등록순을 계산한다. |
+| Cloud Firestore (사용 중) | 지원 종목 `stocks/{stockCode}`, 계정별 관심 종목 `users/{uid}/favorites/{stockCode}` | 일별 수집기가 지원 종목을 동기화한다. 관심 등록 시 보안 규칙이 지원 종목인지 확인하며, 서버는 계정별 관심 문서로 관심 등록순을 계산한다. |
 | 서버 SQLite (사용 중) | 계정·종목별 마지막 상세 조회 시각 | 서버가 로그인 계정의 조회를 기록하고 조회순을 계산한다. |
 | 서버 로컬 파일 (사용 중) | 공시 원문·목록, 종목·종가 스냅숏 | 수집기가 게시하고 서버가 조회한다. |
-| Cloud Firestore (제안) | 종목, 종가, 지표, 공시와 변동 행 | 공용 자료를 Firestore에 보관하는 후속 설계다. |
-| Android Room | 마지막으로 성공한 화면별 API 응답과 저장 시각 | 기기에서 오프라인 화면을 복원한다. 시세 기준일과 기기 저장 시각을 각각 표시한다. |
+| Cloud Firestore (제안) | 종목별 시세 요약·일별 종가, 시장 지표, 공시와 변동 행 | 공용 자료를 Firestore에 보관하는 후속 설계다. |
+| Android SharedPreferences (사용 중) | 홈 조회 조건별 마지막 성공 응답과 저장 시각 | 네트워크 오류가 발생하면 같은 조건으로 저장한 홈 데이터를 표시한다. |
 
 ## 2. Firestore 문서
 
+현재 사용하는 경로는 `stocks/{stockCode}`와 `users/{uid}/favorites/{stockCode}`다. 아래 표의 일별 시세·지표·공시 경로는 후속 설계다.
+
 | 문서 경로 | 문서 한 건의 의미 | 주요 필드 |
 |---|---|---|
-| `stocks/{stockCode}` | 국내 상장 주식 한 종목 | `stockName, companyName, isin, market, corpCode?, securityType, listingStatus, catalogAsOf, latestQuote`. 최신 시세 요약에는 거래일, 종가, 직전 거래일 종가, 공급처 등락액·등락률, 거래량, 출처, 성공 수집 시각이 들어간다. |
+| `stocks/{stockCode}` | 국내 상장 주식 한 종목 | 수집기가 동기화하는 필드는 `stockName, companyName, isin, catalogAsOf`다. 시세 조회는 서버의 종가 스냅숏을 사용한다. |
 | `stocks/{stockCode}/dailyQuotes/{tradingDate}` | 한 종목의 한 거래일 시세 | `priceKrw, previousCloseKrw, changeKrw, changePercent, volumeShares, source, fetchedAt`. 최신 요약과 30일 차트의 공통 원자료다. |
 | `marketIndicators/{symbol}` | KOSPI·KOSDAQ·USD_KRW 각각의 최근 수집 상태 | `unit, source, status, referenceDate, value, changeValue, changePercent, asOf, fetchedAt`. 지표별로 마지막 성공 기준일을 유지한다. |
 | `marketIndicators/{symbol}/observations/{referenceDate}` | 한 지표의 한 기준일 관측값 | `value, changeValue, changePercent, asOf, fetchedAt, source`. 환율은 직전 고시일과 비교한다. |
@@ -45,13 +47,13 @@ API 명세에서 정한 계정·관심 종목 동기화에 더해, 이 초안은
 | 공시 목록·종목별 공시 | `isListEligible == true`, 선택한 종목의 발행사 `corpCode`, 접수일 범위로 읽는다. 서버는 수집 결과를 게시할 때 같은 버전의 목록 인덱스와 방향별 건수를 구성해 재사용한다. 방향 적용 전 건수를 제공하고 접수일·접수번호 내림차순으로 페이지를 읽는다. 홈 최근 2건도 같은 유효성 기준을 쓴다. |
 | 공시 상세 | 지정한 접수번호와 해당 문서가 가리키는 행 묶음을 읽는다. 최대 두 행은 목록용 미리보기에도 보관한다. 직전·이번 수량으로 보유 변화율을, 적격 거래 행의 단가와 조회 시점의 동일 종목·주식 종류·가격 기준 종가로 가격 차이를 계산한다. 가격 기준 검증 근거를 확보하지 못하면 `BASIS_UNVERIFIED`로 제공한다. |
 | 지수·환율 | 서버는 세 지표를 개별 갱신하고 날짜별 관측값과 최신 요약을 함께 반영한다. 갱신 실패 시 기존 값이 있으면 기준일을 유지하고 `DELAYED`, 성공 이력이 없으면 `UNAVAILABLE`이다. |
-| 오프라인·오류 | Room의 `response_cache(cacheKey PK, payloadJson, cachedAt)`를 제안한다. 캐시 키에 자원·식별자·정렬·기간·방향·페이지 조건을 포함한다. 홈 영역별 마지막 성공값을 복원하고 실패 응답은 덮어쓰지 않는다. 관심 표시는 현재 UID에 묶고 로그아웃 시 구독과 표시를 해제한다. |
+| 오프라인·오류 | 홈은 SharedPreferences의 `home-responses-v1`에 조회 URL을 키로 응답 JSON을, 같은 키에 `.savedAt`을 붙여 저장 시각을 기록한다. 홈 영역별 마지막 성공값을 복원하고 실패 응답은 덮어쓰지 않는다. 관심 표시는 현재 UID에 묶고 로그아웃 시 구독과 표시를 해제한다. |
 
 종목 API의 로컬 시연 저장소는 프로젝트 루트의 `build/stocks/catalog.json`이다. `STOCK_SNAPSHOT_PATH`로 경로를 지정할 수 있다. `version, catalogDate, listings, closes`를 한 파일에 보관한다. `listings`는 종목코드·종목명·법인명·ISIN·금융위 법인등록번호(선택적 `registrationNumber`), `closes`는 종목코드·거래일·종가·공급처 등락액·등락률·거래량·수집 시각을 담는다. 새 게시본의 `coverage`에는 `basicCount`(기본 목록 종목 수), `issuanceCount`(발행정보로 보완한 종목 수), `noticeCodes`(거래소 공시로 보완한 종목코드 배열)를 기록한다. 이전 게시본은 이 필드 없이도 읽을 수 있다. 수집 완료 시 목록·시세·집계 근거를 한 번에 원자 교체한다. 일별 수집기는 파일 교체 전에 전체 목록의 `stocks/{stockCode}`를 Firestore에서 확인한다. 종목명, 법인명, ISIN, 기준일(`catalogAsOf`)이 다르거나 문서가 없으면 250종목 단위로 갱신·생성한다. 기존 문서의 수정 시각을 검사하고 각 변경 배치를 다시 읽어 대조한다. 그 밖의 필드와 과거 종목 문서, 계정별 관심 목록은 보존한다.
 
 종목 수집은 게시 기준일의 주식발행정보를 페이지별로 한 번 받아 상장 목록 보완과 단가 비교에 공유한다. 목록의 선택 필드 `commonShareOn`은 보통주 확인일이고, `commonSharePeriods`는 같은 코드·ISIN에서 양수 액면가와 발행주식수가 매일 확인된 구간 `{from, through, parKrw, issuedShares}`다. 종가와 같은 스냅샷에 원자적으로 게시한다. 같은 날짜 재수집은 그날 관측을 교체한다. 휴일·누락일·기업행위에 따른 수치 변경은 구간을 나누고 ISIN이 바뀌면 새 이력을 시작한다. 이전 게시본의 미기록 날짜는 미확정이다. 공시 가격 비교의 로컬 근거 파일은 날짜·종목코드·보통주 ISIN·액면가·발행주식수의 탭 구분 기록이다. 서버는 최초 사용 시 이를 읽어 같은 값이 연속 관측된 달력 날짜 구간을 주권별로 보관한다. 기본 배포본에는 두 주권의 검증 표본이 있다. 추가 수집 파일은 `DISCLOSURE_PRICE_BASIS_PATH`로 지정하고 서버를 다시 시작한다. 종가 파일은 기존 `STOCK_SNAPSHOT_PATH`를 그대로 사용한다.
 
-홈 시장 지표의 Android 캐시는 위 Room 테이블을 사용한다. 키는 `/api/v1/market/indicators`, 저장 시각은 epoch milliseconds다. 세 지표 중 하나 이상 값이 있는 정상 응답을 저장한다. 통신 실패 시 해당 응답과 저장 시각을 복원한다. 로컬 서버의 시장 지표는 프로세스 메모리에 보관하며 Firestore 관측 이력 적재는 후속 범위다.
+홈 시장 지표의 캐시 키는 `/api/v1/market/indicators`를 포함한 전체 요청 URL이다. 응답을 해석한 뒤 저장 시각을 Unix epoch 기준 밀리초로 기록한다. 통신 실패 시 해당 응답과 저장 시각을 복원한다. 로컬 서버의 시장 지표는 프로세스 메모리에 보관하며 Firestore 관측 이력 적재는 후속 범위다.
 
 **페이지 일관성.** 세 목록(검색·순위·공시)은 첫 페이지 시점의 정렬 결과와 응답에 필요한 값·건수를 로컬 서버 메모리에 짧게 보관한다. 커서는 스냅샷 식별자·조건·페이지 위치에 연결한다. 같은 커서를 재시도하면 같은 페이지가 나온다. 새 첫 페이지는 최신 데이터를 조회한다. 서버 재시작 또는 보관 시간 만료 시 기존 커서는 명세대로 410을 반환한다. 초기 조회 후보 인덱스는 공시의 `isListEligible + filedOn`과 `isListEligible + corpCode + filedOn`이다. 행과 차트는 부모 경로 안에서 순번 또는 날짜로 조회한다.
 
