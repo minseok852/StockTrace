@@ -1,5 +1,7 @@
 # 주식 추적의 국회의원 보유 현황과 공시 조회 상태 QA
 
+현재 앱 설치 방법은 [의원 시연 APK 설치](#의원-시연-apk-설치)에 있다. 아래 시안 대조와 기기 측정은 당시 설치본의 검증 기록이다.
+
 ## 대상과 근거
 
 기준은 `main d4eee85`, 기기는 `Pixel_10_Pro` API 37.2(5554)다. 기존 일반 앱과 인증 정보를 유지하고 기기 포트 18778을 사용했다. 정당 상세에서 연결된 의원을 선택하면 해당 연도의 재산 신고를 볼 수 있다. 독립 의원 검색과 전체 명단 화면은 후속 범위다. [국회의원 보유 시안](https://www.figma.com/design/vffh5rjHdioDiQrClJd0XX/StockTrace?node-id=178-2850) · [공시 조회 개정 시안](https://www.figma.com/design/vffh5rjHdioDiQrClJd0XX/StockTrace?node-id=282-2265)
@@ -59,22 +61,13 @@
 
 ## 의원 시연 APK 설치
 
-시연 파일은 `home-qa/build/assembly-tracking-qa/stocktrace-assembly-demo.apk`다. 앱 소스 `703563d7358e26d4a565b38d309e2526e81433f5`, APK SHA-256 `6e862305859277fb509a688b54a9d7acba3a679144a35fca207d90e58e17fbfc`. 아래 명령은 이 시연 PC의 PowerShell에서 실행한다.
+현재 시연 PC에서는 공식 신고 자료를 제공하는 서버와 앱을 포트 `18778`로 연결한다. [루트 README의 에뮬레이터 실행 절차](../../README.md#android-에뮬레이터가-오프라인일-때) 1~4단계에 따라 서버 응답을 확인하고 포트를 연결한 뒤, 현재 소스로 빌드한 APK를 설치한다. PowerShell 절차의 `adb install -r`은 기존 앱 데이터를 보존한다.
 
-```powershell
-$qaRoot = "$env:USERPROFILE\orca\workspaces\StockTrace\home-qa"
-$apk = Join-Path $qaRoot "build\assembly-tracking-qa\stocktrace-assembly-demo.apk"
-$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-(Invoke-RestMethod "http://127.0.0.1:18778/api/v1/assembly/years").items
-(Get-FileHash $apk -Algorithm SHA256).Hash
-& $adb -s emulator-5554 reverse tcp:18778 tcp:18778
-& $adb -s emulator-5554 install -r $apk
-& $adb -s emulator-5554 shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.example.stocktrace/.MainActivity
-```
+설치 후 **주식 추적 → 국회의원 → 2026년 → 정당별 → 더불어민주당 → 확인된 보유 종목 → 삼성전자**를 연다. 이 시연 자료에서는 김준혁 100주와 문금주 29주가 표시된다. 이름을 눌러 같은 연도의 재산신고를 확인하고 뒤로 가면 보유 의원 명단으로 돌아온다.
 
-홈에서 **주식 추적 → 국회의원 → 2026년 → 정당별**을 선택한다. 18778에서 제공하는 2025년·2026년 자료 모드는 모두 `EXAMPLE`이다. 정당·종목 목록과 의원 신고 상세에서 별도 배지를 제거했고, 연도·기준일과 ‘가예시’·‘예시 1명’ 등 원래 응답값은 유지했다. 기업 상세의 국회의원 보유 영역에서도 연도와 기준일을 확인할 수 있다.
+### 이전 예시 자료 설치본의 Pixel 회귀 결과
 
-### Pixel 회귀 결과
+아래 결과는 앱 소스 `703563d`와 당시의 `EXAMPLE` 서버에서 측정했다. 당시 APK의 SHA-256은 `6e862305859277fb509a688b54a9d7acba3a679144a35fca207d90e58e17fbfc`였다.
 
 JVM 64건과 Pixel 계측 9건이 모두 통과했다. 이전 설치본에서 배지가 화면과 접근성 트리에 나타나 새 단언이 실패하는 것을 먼저 재현했다. `build/assembly-label-qa/`에 이전 결과(`red.log`), 수정 후 결과(`green-*.log`), 런처의 PNG와 접근성 트리를 보관했다.
 
@@ -84,7 +77,7 @@ JVM 64건과 Pixel 계측 9건이 모두 통과했다. 이전 설치본에서 �
 | 격리한 가상 의원, 양년 `OFFICIAL` | 공식 배지를 유지했다. 양년 원문 버튼이 보낸 Android `ACTION_VIEW`에서 각각 해당 연도 국회공보 URL과 페이지를 대조했다. URL이 없는 경우에는 ‘원문 주소 미제공’과 공식 배지를 표시하고 버튼을 숨겼다. 이번 검사는 외부 PDF 렌더링 전 단계까지다. |
 | 격리한 정당 응답과 기업 상세 | 부분 자료와 같은 정당 재시도(503→503→200)에서 기준일이 유지됐다. 기업 상세의 시세 미수신 상황에서도 ‘2026년 공개 · 기준일 2025-12-31’과 의원 목록 열기를 확인했다. |
 
-일반 런처로 연 민주당 상세에서 제목의 위쪽은 전후 모두 y=193px였고 당명의 위쪽은 472px에서 354px로 올라왔다. 배지가 차지하던 행까지 사라졌다. 소유자 프로필에서 APK를 보존 설치한 뒤 양년 정당 목록, 종목별 목록, 삼성전자 보유 정당과 가예시 신고를 직접 열었다. 뒤로 돌아와 2026년 정당별 화면을 열어 두었고 기기에 설치된 APK와 위 파일의 해시가 일치했다. 원본 화면·좌표·해시는 `build/assembly-label-qa/final-owner.json`과 같은 폴더의 PNG에 있다. [Pixel 정당별 화면](assembly-tracking-frames/example-party-current.png)
+일반 런처로 연 민주당 상세에서 제목의 위쪽은 전후 모두 y=193px였고 당명의 위쪽은 472px에서 354px로 올라왔다. 배지가 차지하던 행까지 사라졌다. 소유자 프로필에서 APK를 보존 설치한 뒤 양년 정당 목록, 종목별 목록, 삼성전자 보유 정당과 가예시 신고를 직접 열었다. 뒤로 돌아와 2026년 정당별 화면을 열어 두었고 기기에 설치된 APK와 당시 QA에서 보관한 APK의 해시가 일치했다. 원본 화면·좌표·해시는 `build/assembly-label-qa/final-owner.json`과 같은 폴더의 PNG에 있다. [Pixel 정당별 화면](assembly-tracking-frames/example-party-current.png)
 
 ## 이전 시안 검증 기록
 
